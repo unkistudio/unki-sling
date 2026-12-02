@@ -31,6 +31,14 @@ semantic versioning.
 - Unit tests across planning, staging, manifest diffing, path validation, shell
   quoting, redaction, revisions and job bookkeeping.
 - Quickstart and security documentation, MIT licence.
+- Deployment-first desktop UI: one card per folder/server/remote path, a
+  four-step wizard, inline server testing and trust, and no source-mode or glob
+  fields in the main flow.
+- Auto-deploy is a first-class toggle on every deployment card and detail
+  header, with pause/resume from the sidebar and tray.
+- Source preview and automatic check detection before creating a deployment.
+- White-canvas cobalt design system with locally vendored Inter, replacing
+  Pico.css.
 
 ### Fixed
 

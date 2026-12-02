@@ -54,19 +54,23 @@ directory:
 
 ### Desktop
 
-1. **Servers → Add server.** Pick key file, pasted key, password or agent. A key
-   file path may start with `~/`.
-2. **Test.** The app prints the host-key algorithm and SHA-256 fingerprint and
-   checks for `tar`, `gzip`, `mktemp` and `sha256sum`.
-3. Verify the fingerprint against a trusted channel, then **Trust**.
-4. **Projects → Add project.** Choose:
-   - `auto`: git when `.git` exists, otherwise a filesystem walk.
-   - `git`: tracked files plus untracked non-ignored files.
-   - `files`: walk everything except `.git`, filtered by include/exclude.
-   Include entries without glob characters are treated as directory roots.
-5. **Targets → Add target.** Set the remote path, optional owner/group and
-   modes, lint checks and health checks.
-6. **Deploy → Preview changes**, then **Dry run**, then **Deploy**.
+1. **New deployment** starts a four-step wizard: Server, Folder, Destination,
+   Review.
+2. On the server step, choose an existing server or add one. **Test connection**
+   prints the SHA-256 host-key fingerprint and checks for `tar`, `gzip`,
+   `mktemp` and `sha256sum`. Trust the fingerprint to continue.
+3. On the folder step, pick the local directory. Git repositories are detected
+   automatically and `.gitignore` is respected. A plain folder skips common junk
+   such as `node_modules`, `.venv`, `.DS_Store` and `dist` by default. All of
+   this is visible in the preview and editable under Advanced.
+4. On the destination step, enter the absolute remote path, choose a permission
+   preset and confirm the detected lint checks.
+5. On Review, choose **Deploy now** and/or **Start watching**, then **Finish**.
+6. From the deployment card or detail page, use **Deploy**, **History**,
+   **Check server**, **Edit** or the **Auto-deploy** switch.
+
+The separate Projects and Targets pages are gone; a deployment is the single
+user-facing object.
 
 ### CLI
 
@@ -124,10 +128,10 @@ Permissions are off by default. When enabled:
 ## Watching
 
 Watch mode uses `notify`, debounces bursts for 500 ms, ignores `.git` and the
-project's exclude rules, and runs one deploy at a time per target. Additional
-changes during a run are queued by the watcher's next burst. The desktop app
-keeps watching when the window is hidden; the tray menu can pause watching or
-quit.
+deployment's exclude rules, and runs one deploy at a time per deployment.
+Additional changes during a run wait for the next burst. Toggle **Auto-deploy**
+on a deployment card or its detail header, or pause all watching from the
+sidebar or tray. The desktop app keeps watching when the window is hidden.
 
 `git reset --hard` changes files on disk, so watch picks it up and redeploys.
 

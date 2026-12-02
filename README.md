@@ -44,16 +44,27 @@ Linux notes and the exact package list are in [docs/QUICKSTART.md](docs/QUICKSTA
 
 ## First run
 
-1. Add a server, choose key-file, pasted-key or password authentication.
-2. Test the connection and verify the SHA-256 host-key fingerprint out of band.
-3. Trust the fingerprint.
-4. Add a project: local path, source mode (`auto`, `git`, `files`), include and
-   exclude rules, newline policy.
-5. Add a target: project, server, remote path, checks, optional permissions.
-6. Preview the changes, dry-run, then deploy.
+1. Open **New deployment**.
+2. Choose a server or add one inline. Test the connection, verify the SHA-256
+   host-key fingerprint out of band, then trust it.
+3. Pick a folder. Git repositories are detected automatically and `.gitignore`
+   is respected; no source-mode choice or ignore list is required.
+4. Enter the remote path. Choose a permission preset (the default keeps the
+   server's existing ownership and modes) and confirm the auto-detected lint
+   checks.
+5. Review, then **Deploy now** and optionally **Start watching**.
+
+After setup, each deployment card has **Deploy**, **History**, **Edit** and an
+**Auto-deploy** switch. A watch can also be paused from the sidebar or the tray.
 
 The desktop app keeps running in the tray while watching. Use the tray menu to
 show the window, pause watching or quit.
+
+## Design
+
+The desktop interface follows [DESIGN.md](DESIGN.md): a white canvas, a single
+cobalt primary, thin hairlines, 6 px buttons and Inter with tight display
+tracking. Code and logs are the only dark surfaces.
 
 ## CLI
 
