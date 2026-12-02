@@ -1,49 +1,68 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Unki Sling</title>
-    <link rel="stylesheet" href="pico.min.css" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <div class="shell">
+    <div class="app" id="app">
       <aside class="sidebar">
         <div class="brand">
           <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 64 64" width="28" height="28">
-              <path d="M14 42c8 10 28 10 36 0" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" />
-              <rect x="25" y="19" width="14" height="14" rx="2" fill="#f97316" transform="rotate(45 32 26)" />
+            <svg viewBox="0 0 64 64" width="26" height="26">
+              <path d="M13 41c8 11 30 11 38 0" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" />
+              <rect x="25" y="18" width="14" height="14" rx="2" fill="currentColor" transform="rotate(45 32 25)" />
             </svg>
           </span>
-          <span>
+          <span class="brand-text">
             <strong>Unki Sling</strong>
-            <small>SSH deploys</small>
+            <span>Deploy with confidence</span>
           </span>
         </div>
 
         <nav class="nav" aria-label="Main">
-          <button data-view="deploy" class="nav-item">Deploy</button>
-          <button data-view="servers" class="nav-item">Servers</button>
-          <button data-view="projects" class="nav-item">Projects</button>
-          <button data-view="targets" class="nav-item">Targets</button>
-          <button data-view="history" class="nav-item">History</button>
-          <button data-view="settings" class="nav-item">Settings</button>
+          <button class="nav-item" data-nav="deployments">
+            <span class="nav-icon">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5 12 3l8 4.5-8 4.5-8-4.5Z"/><path d="M4 12.5 12 17l8-4.5"/><path d="M4 17.5 12 22l8-4.5"/></svg>
+            </span>
+            Deployments
+          </button>
+          <button class="nav-item" data-nav="servers">
+            <span class="nav-icon">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg>
+            </span>
+            Servers
+          </button>
+          <button class="nav-item" data-nav="activity">
+            <span class="nav-icon">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-7 5 14 2.5-7h4"/></svg>
+            </span>
+            Activity
+          </button>
+          <button class="nav-item" data-nav="settings">
+            <span class="nav-icon">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+            </span>
+            Settings
+          </button>
         </nav>
 
         <div class="sidebar-foot">
-          <span class="dot" id="watch-indicator"></span>
-          <span id="watch-label">Watch idle</span>
-          <small id="version">v0.1.0</small>
+          <div class="watch-summary">
+            <span class="dot" id="watch-dot"></span>
+            <span id="watch-label">Watch idle</span>
+          </div>
+          <button class="link-button" id="watch-pause" data-action="toggle-pause-watch" type="button">Pause</button>
         </div>
       </aside>
 
-      <main class="content">
+      <main class="main">
         <header class="topbar">
           <div>
-            <h1 id="view-title">Deploy</h1>
-            <p id="view-subtitle" class="muted">Plan, deploy and verify a target.</p>
+            <h1 id="page-title">Deployments</h1>
+            <p id="page-subtitle">Put a folder on a server and keep it in sync.</p>
           </div>
           <div id="top-actions" class="top-actions"></div>
         </header>
