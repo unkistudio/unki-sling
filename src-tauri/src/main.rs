@@ -18,15 +18,21 @@ use tauri_plugin_notification::NotificationExt;
 use tokio_util::sync::CancellationToken;
 
 use tracing_subscriber::EnvFilter;
+use unki_sling_core::config::deployment::{
+    DeploymentDetail, DeploymentRequest, DeploymentServerInput, DeploymentSummary, SourcePreview,
+    preview_sources as preview_sources_core,
+};
 use unki_sling_core::config::models::{
-    AppSettings, Project, Revision, Run, RunMode, RunStatus, RunSummary, Server, Target,
+    AppSettings, AuthType, Project, Revision, Run, RunMode, RunStatus, RunSummary, Server, Target,
 };
 use unki_sling_core::config::{AppPaths, Store};
 use unki_sling_core::deploy::{
     DeployPlan, DriftReport, EventSink, LogStream, Pipeline, RunOptions, ssh_config_for_server,
 };
 use unki_sling_core::secret::SecretManager;
-use unki_sling_core::ssh::{HostKeyInfo, PrereqReport, SshClient, check_prereqs};
+use unki_sling_core::ssh::{
+    HostKeyInfo, PrereqReport, SshAuth, SshClient, SshConfig, check_prereqs,
+};
 use unki_sling_core::watch::{WatchService, WatchTrigger};
 
 struct AppState {
@@ -161,6 +167,15 @@ fn err(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
+fn expand_path(path: &str) -> PathBuf {
+    if let Some(rest) = path.strip_prefix("~/")
+        && let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME"))
+    {
+        return PathBuf::from(home).join(rest);
+    }
+    PathBuf::from(path)
+}
+
 fn preflight(
     state: &AppState,
     target_id: &str,
@@ -205,6 +220,18 @@ struct WatchStatus {
     target_id: String,
     name: String,
     watching: bool,
+}
+
+#[derive(Serialize)]
+struct WatchOverview {
+    items: Vec<WatchStatus>,
+    paused: bool,
+}
+
+struct ResolvedServer {
+    server: Server,
+    created: bool,
+    secret_ref: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -314,6 +341,211 @@ async fn trust_host_key(
         .store
         .set_host_fingerprint(&server.id, &fingerprint)
         .map_err(err)
+}
+
+fn resolve_server(
+    state: &AppState,
+    input: &DeploymentServerInput,
+) -> Result<ResolvedServer, String> {
+    match input {
+        DeploymentServerInput::Existing { id } => Ok(ResolvedServer {
+            server: state.store.get_server(id).map_err(err)?,
+            created: false,
+            secret_ref: None,
+        }),
+        DeploymentServerInput::New { .. } => {
+            let mut server = input.to_server().map_err(err)?;
+            let mut secret_ref = None;
+            if let Some(value) = input.embedded_secret() {
+                let reference = SecretManager::generate_ref();
+                if let Err(error) = state.secrets.set(&reference, value) {
+                    return Err(err(error));
+                }
+                server.secret_ref = Some(reference.clone());
+                secret_ref = Some(reference);
+            } else if server.auth_type.requires_secret() {
+                return Err(format!(
+                    "{} authentication requires a secret",
+                    server.auth_type.label()
+                ));
+            }
+            match state.store.save_server(&server) {
+                Ok(server) => Ok(ResolvedServer {
+                    server,
+                    created: true,
+                    secret_ref,
+                }),
+                Err(error) => {
+                    if let Some(reference) = &secret_ref {
+                        let _ = state.secrets.delete(reference);
+                    }
+                    Err(err(error))
+                }
+            }
+        }
+    }
+}
+
+fn cleanup_new_server(state: &AppState, resolved: &ResolvedServer) {
+    if resolved.created {
+        let _ = state.store.delete_server(&resolved.server.id);
+        if let Some(reference) = &resolved.secret_ref {
+            let _ = state.secrets.delete(reference);
+        }
+    }
+}
+
+#[tauri::command]
+fn list_deployments(state: State<'_, AppState>) -> Result<Vec<DeploymentSummary>, String> {
+    state.store.list_deployments().map_err(err)
+}
+
+#[tauri::command]
+fn get_deployment(state: State<'_, AppState>, id: String) -> Result<DeploymentDetail, String> {
+    state.store.deployment_detail(&id).map_err(err)
+}
+
+#[tauri::command]
+fn save_deployment(
+    state: State<'_, AppState>,
+    request: DeploymentRequest,
+) -> Result<DeploymentSummary, String> {
+    if request.deployment.protected && request.deployment.watch {
+        return Err("protected deployments cannot be watched; deploy them manually".into());
+    }
+    let resolved = resolve_server(&state, &request.server)?;
+    let mut summary = match state
+        .store
+        .save_deployment(&request.deployment, &resolved.server.id)
+    {
+        Ok(summary) => summary,
+        Err(error) => {
+            cleanup_new_server(&state, &resolved);
+            return Err(err(error));
+        }
+    };
+
+    if summary.watch {
+        let target = state.store.get_target(&summary.id).map_err(err)?;
+        let project = state.store.get_project(&target.project_id).map_err(err)?;
+        if let Err(error) = state.watch.enable(&target, &project) {
+            let _ = state.store.set_watch(&summary.id, false);
+            summary.watch = false;
+            eprintln!("could not start watching {}: {error}", summary.name);
+        }
+    } else {
+        let _ = state.watch.disable(&summary.id);
+    }
+
+    Ok(summary)
+}
+
+#[tauri::command]
+fn delete_deployment(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let _ = state.watch.disable(&id);
+    state.store.delete_deployment(&id).map_err(err)
+}
+
+#[tauri::command]
+fn preview_sources(
+    draft: unki_sling_core::config::deployment::DeploymentDraft,
+) -> Result<SourcePreview, String> {
+    preview_sources_core(&draft).map_err(err)
+}
+
+#[tauri::command]
+async fn preview_deployment(state: State<'_, AppState>, id: String) -> Result<DeployPlan, String> {
+    let pipeline = Arc::clone(&state.pipeline);
+    pipeline.preview(&id, None).await.map_err(err)
+}
+
+#[tauri::command]
+async fn test_server_draft(
+    state: State<'_, AppState>,
+    server: DeploymentServerInput,
+) -> Result<ServerTestResult, String> {
+    let (config, trusted) = match &server {
+        DeploymentServerInput::Existing { id } => {
+            let stored = state.store.get_server(id).map_err(err)?;
+            let trusted = stored.host_key_fingerprint.is_some();
+            let (config, _) = ssh_config_for_server(&stored, &state.secrets).map_err(err)?;
+            (config, trusted)
+        }
+        DeploymentServerInput::New { .. } => {
+            let stored = server.to_server().map_err(err)?;
+            let secret = server.embedded_secret().map(str::to_owned);
+            let auth = match stored.auth_type {
+                AuthType::Password => SshAuth::Password(secret.ok_or("password is required")?),
+                AuthType::KeyText => SshAuth::KeyText {
+                    key: secret.ok_or("private key is required")?,
+                    passphrase: None,
+                },
+                AuthType::KeyFile => {
+                    let path = stored
+                        .key_path
+                        .clone()
+                        .filter(|path| !path.trim().is_empty())
+                        .ok_or("key file path is required")?;
+                    SshAuth::KeyFile {
+                        path: expand_path(&path),
+                        passphrase: secret,
+                    }
+                }
+                AuthType::Agent => {
+                    return Err("SSH agent authentication is not enabled".into());
+                }
+            };
+            let trusted = stored.host_key_fingerprint.is_some();
+            let config = SshConfig::new(
+                stored.host.clone(),
+                stored.port,
+                stored.username.clone(),
+                auth,
+            )
+            .with_fingerprint(stored.host_key_fingerprint.clone());
+            (config, trusted)
+        }
+    };
+
+    let client = SshClient::connect(&config).await.map_err(err)?;
+    let key = client.host_key().clone();
+    let prereqs = check_prereqs(&client, &CancellationToken::new())
+        .await
+        .map_err(err)?;
+    let details = prereqs.details.clone();
+    let ok = prereqs.ok;
+    client.disconnect().await.map_err(err)?;
+    Ok(ServerTestResult {
+        ok,
+        algorithm: key.algorithm,
+        fingerprint: key.fingerprint,
+        trusted,
+        prereqs,
+        details,
+    })
+}
+
+#[tauri::command]
+fn watch_status(state: State<'_, AppState>) -> Result<WatchOverview, String> {
+    let targets = state.store.list_targets(None).map_err(err)?;
+    let items = targets
+        .into_iter()
+        .map(|target| WatchStatus {
+            watching: target.watch && state.watch.is_watching(&target.id),
+            target_id: target.id,
+            name: target.name,
+        })
+        .collect();
+    Ok(WatchOverview {
+        items,
+        paused: state.watch.is_paused(),
+    })
+}
+
+#[tauri::command]
+fn set_watching_paused(state: State<'_, AppState>, paused: bool) -> bool {
+    state.watch.set_paused(paused);
+    paused
 }
 
 #[tauri::command]
@@ -744,7 +976,16 @@ fn main() {
             save_server,
             delete_server,
             test_server,
+            test_server_draft,
             trust_host_key,
+            list_deployments,
+            get_deployment,
+            save_deployment,
+            delete_deployment,
+            preview_sources,
+            preview_deployment,
+            watch_status,
+            set_watching_paused,
             list_projects,
             save_project,
             delete_project,

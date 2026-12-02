@@ -8,6 +8,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::config::db::Database;
+use crate::config::deployment::{DeploymentDetail, DeploymentDraft, DeploymentSummary};
 use crate::config::models::{
     AppSettings, AuthType, CheckSpec, HealthSpec, ManifestEntry, NewlinePolicy, Project, Revision,
     Run, RunKind, RunMode, RunStatus, Server, SourceMode, Target,
@@ -330,6 +331,103 @@ impl Store {
             )?;
             Ok(())
         })
+    }
+
+    // ------------------------------------------------------------ deployments
+
+    /// Load the card summary for one deployment (stored as a target).
+    pub fn deployment_summary(&self, target_id: &str) -> Result<DeploymentSummary> {
+        let target = self.get_target(target_id)?;
+        let project = self.get_project(&target.project_id)?;
+        let server = self.get_server(&target.server_id)?;
+        let run = self.list_runs(Some(&target.id), 1, 0)?.into_iter().next();
+        Ok(DeploymentSummary::from_parts(
+            &target, &project, &server, run,
+        ))
+    }
+
+    pub fn deployment_detail(&self, target_id: &str) -> Result<DeploymentDetail> {
+        let summary = self.deployment_summary(target_id)?;
+        let target = self.get_target(target_id)?;
+        let project = self.get_project(&target.project_id)?;
+        let server = self.get_server(&target.server_id)?;
+        Ok(DeploymentDetail {
+            summary,
+            target,
+            project,
+            server,
+        })
+    }
+
+    pub fn list_deployments(&self) -> Result<Vec<DeploymentSummary>> {
+        let mut deployments = Vec::new();
+        for target in self.list_targets(None)? {
+            let project = self.get_project(&target.project_id)?;
+            let server = self.get_server(&target.server_id)?;
+            let run = self.list_runs(Some(&target.id), 1, 0)?.into_iter().next();
+            deployments.push(DeploymentSummary::from_parts(
+                &target, &project, &server, run,
+            ));
+        }
+        deployments.sort_by(|left, right| {
+            left.name
+                .to_ascii_lowercase()
+                .cmp(&right.name.to_ascii_lowercase())
+        });
+        Ok(deployments)
+    }
+
+    /// Create or update the project and target rows behind a deployment.
+    ///
+    /// The server (and any new secret) is resolved by the caller because
+    /// keychain writes are not part of a SQLite transaction.
+    pub fn save_deployment(
+        &self,
+        draft: &DeploymentDraft,
+        server_id: &str,
+    ) -> Result<DeploymentSummary> {
+        draft.validate()?;
+        self.get_server(server_id)?;
+
+        if let Some(id) = draft.id.as_deref() {
+            let target = self.get_target(id)?;
+            let project = self.get_project(&target.project_id)?;
+            let project = draft.update_project(&project);
+            self.save_project(&project)?;
+
+            let mut target = target;
+            target.server_id = server_id.to_owned();
+            draft.apply_to_target(&mut target);
+            self.save_target(&target)?;
+            self.deployment_summary(&target.id)
+        } else {
+            let project = self.save_project(&draft.to_project(String::new()))?;
+            let mut target = Target::new(
+                &project.id,
+                server_id,
+                draft.normalized_name(),
+                draft.remote_path.trim(),
+            )
+            .prepared();
+            draft.apply_to_target(&mut target);
+            match self.save_target(&target) {
+                Ok(target) => self.deployment_summary(&target.id),
+                Err(error) => {
+                    let _ = self.delete_project(&project.id);
+                    Err(error)
+                }
+            }
+        }
+    }
+
+    /// Delete a deployment and its hidden project when nothing else uses it.
+    pub fn delete_deployment(&self, target_id: &str) -> Result<()> {
+        let target = self.get_target(target_id)?;
+        self.delete_target(target_id)?;
+        if self.list_targets(Some(&target.project_id))?.is_empty() {
+            self.delete_project(&target.project_id)?;
+        }
+        Ok(())
     }
 
     // -------------------------------------------------------------- manifests
@@ -838,6 +936,44 @@ mod tests {
         let manifest = store.manifest(&target.id).unwrap();
         assert_eq!(manifest.len(), 1);
         assert_eq!(manifest[0].sha256, "zzz");
+    }
+
+    #[test]
+    fn deployment_round_trip_updates_and_deletes() {
+        let store = store();
+        let server = store.save_server(&sample_server()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("index.php"), b"<?php").unwrap();
+
+        let draft = DeploymentDraft {
+            name: "Site".into(),
+            local_path: dir.path().to_string_lossy().into_owned(),
+            remote_path: "/srv/site".into(),
+            newline: NewlinePolicy::Lf,
+            ..DeploymentDraft::default()
+        };
+        let saved = store.save_deployment(&draft, &server.id).unwrap();
+        assert!(!saved.id.is_empty());
+        assert_eq!(saved.name, "Site");
+        assert_eq!(store.list_deployments().unwrap().len(), 1);
+
+        let detail = store.deployment_detail(&saved.id).unwrap();
+        assert_eq!(detail.project.local_path, draft.local_path);
+        assert_eq!(detail.project.newline, NewlinePolicy::Lf);
+
+        let mut update = draft.clone();
+        update.id = Some(saved.id.clone());
+        update.name = "Renamed".into();
+        update.remote_path = "/srv/other".into();
+        let updated = store.save_deployment(&update, &server.id).unwrap();
+        assert_eq!(updated.id, saved.id);
+        assert_eq!(updated.name, "Renamed");
+        assert_eq!(updated.remote_path, "/srv/other");
+        assert_eq!(store.list_projects().unwrap().len(), 1);
+
+        store.delete_deployment(&saved.id).unwrap();
+        assert!(store.list_deployments().unwrap().is_empty());
+        assert!(store.list_projects().unwrap().is_empty());
     }
 
     #[test]
