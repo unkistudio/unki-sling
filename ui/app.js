@@ -38,6 +38,7 @@ const state = {
   detailRuns: [],
   detailRevisions: [],
   detailRun: null,
+  planExpanded: false,
   logs: [],
   running: false,
   runId: null,
@@ -243,6 +244,7 @@ async function navigate(route) {
       state.runId = null;
       state.runStatus = null;
     }
+    if (route.id !== previousId) state.planExpanded = false;
     await loadDeployment(route.id);
   }
   if (route.name === "activity") {
@@ -285,6 +287,9 @@ function render() {
     settings: renderSettings,
   };
   $("#view").innerHTML = (views[state.route.name] || renderDeployments)();
+  document.querySelectorAll("#view .log").forEach((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
   if (state.route.name === "deployment") {
     const log = $("#detail-log");
     if (log) log.scrollTop = log.scrollHeight;
@@ -428,6 +433,7 @@ function newWizard() {
     protected: false,
     deployNow: true,
     startWatching: true,
+    advancedOpen: false,
     busy: false,
     error: "",
   };
@@ -451,7 +457,7 @@ function renderWizard() {
     .map((label, index) => {
       const number = index + 1;
       const className = number === wizard.step ? "active" : number < wizard.step ? "done" : "";
-      return `${index ? '<span class="step-line"></span>' : ""}<div class="step ${className}"><span class="step-circle">${number < wizard.step ? icon("check", 12) : number}</span><span>${label}</span></div>`;
+      return `${index ? '<span class="step-line"></span>' : ""}<button class="step ${className}" data-action="wizard-step" data-step="${number}" ${number > wizard.step ? "disabled" : ""}><span class="step-circle">${number < wizard.step ? icon("check", 12) : number}</span><span>${label}</span></button>`;
     })
     .join("");
 
@@ -585,6 +591,15 @@ function wizardFolderStep(wizard) {
         </div>
         ${wizard.previewError ? `<div class="notice notice-error">${esc(wizard.previewError)}</div>` : ""}
         ${wizard.preview ? wizardPreviewPanel(wizard) : `<div class="notice">Choose a folder to see what will be deployed.</div>`}
+        <div class="field">
+          <label>Only deploy these folders (optional)</label>
+          <div class="chips">${wizard.include.map((entry, index) => `<span class="chip">${esc(entry)}<button type="button" data-action="wizard-chip-remove" data-kind="include" data-index="${index}">×</button></span>`).join("")}</div>
+          <div class="chip-input" style="margin-top:8px">
+            <input data-wfield="includeInput" value="${esc(wizard.includeInput)}" placeholder="assets" />
+            <button class="btn btn-secondary" type="button" data-action="wizard-chip-add" data-kind="include">Add</button>
+          </div>
+          <span class="hint">Leave empty to deploy the whole folder.</span>
+        </div>
       </div>
       ${wizardActions(true, "wizard-next", "Continue", !wizard.preview)}
     </div>`;
@@ -637,7 +652,8 @@ function wizardDestinationStep(wizard) {
           <span class="field-label">Lint before deploy</span>
           ${wizard.checks.length ? wizard.checks.map((check, index) => `
             <label class="checkline"><input type="checkbox" data-action="wizard-check" data-index="${index}" ${check.enabled ? "checked" : ""} /> <span>${esc(check.name || "Check")}<small class="mono">${esc(check.command)}</small></span></label>`).join("") : '<p class="hint">No language checks detected. You can add one under Advanced.</p>'}
-        </div>        <details class="advanced">
+        </div>
+        <details class="advanced" ${wizard.advancedOpen ? "open" : ""} data-wizard-advanced>
           <summary>Advanced</summary>
           <div class="advanced-body stack">
             <div class="field"><label>Line endings</label>
@@ -647,14 +663,9 @@ function wizardDestinationStep(wizard) {
               </select>
             </div>
             <div class="field">
-              <label>Only deploy these folders</label>
-              <div class="chips">${wizard.include.map((entry, index) => `<span class="chip">${esc(entry)}<button data-action="wizard-chip-remove" data-kind="include" data-index="${index}">×</button></span>`).join("")}</div>
-              <div class="chip-input" style="margin-top:8px"><input data-wfield="includeInput" value="${esc(wizard.includeInput)}" placeholder="shared-styles" /><button class="btn btn-secondary btn-sm" data-action="wizard-chip-add" data-kind="include">Add</button></div>
-            </div>
-            <div class="field">
               <label>Never deploy</label>
-              <div class="chips">${wizard.exclude.map((entry, index) => `<span class="chip">${esc(entry)}<button data-action="wizard-chip-remove" data-kind="exclude" data-index="${index}">×</button></span>`).join("")}</div>
-              <div class="chip-input" style="margin-top:8px"><input data-wfield="excludeInput" value="${esc(wizard.excludeInput)}" placeholder="*.log" /><button class="btn btn-secondary btn-sm" data-action="wizard-chip-add" data-kind="exclude">Add</button></div>
+              <div class="chips">${wizard.exclude.map((entry, index) => `<span class="chip">${esc(entry)}<button type="button" data-action="wizard-chip-remove" data-kind="exclude" data-index="${index}">×</button></span>`).join("")}</div>
+              <div class="chip-input" style="margin-top:8px"><input data-wfield="excludeInput" value="${esc(wizard.excludeInput)}" placeholder="*.log" /><button class="btn btn-secondary" type="button" data-action="wizard-chip-add" data-kind="exclude">Add</button></div>
             </div>
             <div class="field"><label>Post-deploy commands (one per line)</label><textarea data-wfield="postCommands">${esc(wizard.postCommands)}</textarea></div>
             <div class="field"><label>Custom check commands (one per line)</label><textarea data-wfield="customChecks">${esc(wizard.customChecks)}</textarea></div>
@@ -999,15 +1010,21 @@ function planTable(plan) {
     ...plan.deleted.map((path) => ["−", "deleted", path, 0]),
   ];
   if (!rows.length) return '<div class="notice">No changes. The server matches this folder.</div>';
+  const limit = 12;
+  const expanded = state.planExpanded;
+  const visible = expanded ? rows : rows.slice(0, limit);
+  const footer = rows.length > limit
+    ? `<div class="plan-foot"><span class="caption">Showing ${visible.length} of ${rows.length} changes</span><button class="btn btn-ghost btn-sm" data-action="toggle-plan">${expanded ? "Show less" : `Show all ${rows.length}`}</button></div>`
+    : "";
   return `<div class="table-wrap"><table>
     <thead><tr><th></th><th>Path</th><th>Change</th><th>Size</th></tr></thead>
-    <tbody>${rows.map(([sign, kind, path, size]) => `<tr>
+    <tbody>${visible.map(([sign, kind, path, size]) => `<tr>
       <td class="change-sign change-${kind}">${sign}</td>
       <td class="mono">${esc(path)}</td>
       <td><span class="pill ${kind === "added" ? "pill-ok" : kind === "changed" ? "pill-warn" : "pill-bad"}">${kind}</span></td>
       <td class="mono muted">${size ? fmtBytes(size) : ""}</td>
     </tr>`).join("")}</tbody>
-  </table></div>`;
+  </table></div>${footer}`;
 }
 
 function renderHistoryTab() {
@@ -1027,7 +1044,7 @@ function renderHistoryTab() {
         <p class="caption">Builds from git without touching your working folder.</p></div>`
     : "";
 
-  return `${runs}
+  return `<div class="history-runs">${runs}</div>
     ${state.detailRun ? `<div class="panel"><div class="panel-head"><h2>Run ${esc(state.detailRun.run.id.slice(0, 8))}</h2><button class="btn btn-ghost btn-sm" data-action="close-run">Close</button></div><pre class="log" style="height:260px">${esc(state.detailRun.log_tail || "No log recorded.")}</pre></div>` : ""}
     ${revisions}`;
 }
@@ -1083,7 +1100,7 @@ function renderDeploymentSettings() {
           <div class="field full"><label>Remote health command</label><input name="health_command" value="${esc(target.health?.remote_command || "")}" /></div>
         </div>
       </div>
-      <div class="toolbar">
+      <div class="toolbar settings-actions">
         <button class="btn btn-primary" type="submit">Save changes</button>
         <span class="spacer"></span>
         <button class="btn btn-danger" type="button" data-action="delete-deployment">${icon("trash", 15)} Delete deployment</button>
@@ -1125,31 +1142,33 @@ function renderServerForm(existing) {
   const auth = data.auth_type || "key_file";
   const secretValue = existing.secret || "";
   return `
-    <div class="panel" style="margin-bottom:18px">
-      <div class="panel-head"><h2>${server ? "Edit server" : "Add server"}</h2><button class="btn btn-ghost btn-sm" data-action="close-server-form">Close</button></div>
-      <form data-form="server">
-        <input type="hidden" name="id" value="${esc(server?.id || "")}" />
-        <div class="form-grid">
-          <div class="field"><label>Name</label><input name="name" required value="${esc(data.name)}" /></div>
-          <div class="field"><label>Host</label><input name="host" required value="${esc(data.host)}" /></div>
-          <div class="field"><label>Username</label><input name="username" required value="${esc(data.username)}" /></div>
-          <div class="field"><label>Port</label><input name="port" type="number" value="${esc(data.port)}" /></div>
-          <div class="field"><label>Authentication</label><select name="auth_type">${Object.entries(AUTH_LABELS).map(([value, label]) => `<option value="${value}" ${auth === value ? "selected" : ""}>${label}</option>`).join("")}</select></div>
-          <div class="field" id="server-key-field" ${auth === "key_file" ? "" : 'style="display:none"'}>
-            <label>Key file path</label>
-            <div class="input-row">
-              <input name="key_path" value="${esc(data.key_path || "")}" />
-              <button class="btn btn-secondary" type="button" data-action="browse-server-key">${icon("folder", 15)} Browse</button>
+    <div class="modal-backdrop">
+      <div class="modal" role="dialog" aria-modal="true" aria-label="${server ? "Edit server" : "Add server"}">
+        <div class="panel-head"><h2>${server ? "Edit server" : "Add server"}</h2><button class="btn btn-ghost btn-sm" data-action="close-server-form">Close</button></div>
+        <form data-form="server">
+          <input type="hidden" name="id" value="${esc(server?.id || "")}" />
+          <div class="form-grid">
+            <div class="field"><label>Name</label><input name="name" required value="${esc(data.name)}" /></div>
+            <div class="field"><label>Host</label><input name="host" required value="${esc(data.host)}" /></div>
+            <div class="field"><label>Username</label><input name="username" required value="${esc(data.username)}" /></div>
+            <div class="field"><label>Port</label><input name="port" type="number" value="${esc(data.port)}" /></div>
+            <div class="field"><label>Authentication</label><select name="auth_type">${Object.entries(AUTH_LABELS).map(([value, label]) => `<option value="${value}" ${auth === value ? "selected" : ""}>${label}</option>`).join("")}</select></div>
+            <div class="field" id="server-key-field" ${auth === "key_file" ? "" : 'style="display:none"'}>
+              <label>Key file path</label>
+              <div class="input-row">
+                <input name="key_path" value="${esc(data.key_path || "")}" />
+                <button class="btn btn-secondary" type="button" data-action="browse-server-key">${icon("folder", 15)} Browse</button>
+              </div>
             </div>
+            <div class="field full">
+              <label id="server-secret-label">${secretLabel(auth)} ${server ? "(leave blank to keep)" : ""}</label>
+              <input id="server-secret-input" name="secret" type="password" autocomplete="new-password" value="${esc(secretValue)}" placeholder="${auth === "key_file" ? "Only if the key is encrypted" : "Required"}" />
+            </div>
+            <div class="field full"><label>sudo command</label><input name="sudo" value="${esc(data.sudo || "")}" /></div>
           </div>
-          <div class="field full">
-            <label id="server-secret-label">${secretLabel(auth)} ${server ? "(leave blank to keep)" : ""}</label>
-            <input id="server-secret-input" name="secret" type="password" autocomplete="new-password" value="${esc(secretValue)}" placeholder="${auth === "key_file" ? "Only if the key is encrypted" : "Required"}" />
-          </div>
-          <div class="field full"><label>sudo command</label><input name="sudo" value="${esc(data.sudo || "")}" /></div>
-        </div>
-        <div class="toolbar" style="margin-top:18px"><button class="btn btn-primary" type="submit">Save server</button></div>
-      </form>
+          <div class="toolbar" style="margin-top:20px"><button class="btn btn-primary" type="submit">Save server</button></div>
+        </form>
+      </div>
     </div>`;
 }
 
@@ -1200,6 +1219,7 @@ function renderSettings() {
   const settings = state.settings || {};
   const paths = state.paths || {};
   return `
+    <div class="settings-stack">
     ${state.vault?.exists && state.vault.locked ? `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><h2>Secret vault locked</h2></div><p class="caption">Enter the vault passphrase to unlock secrets for this session.</p><form data-form="vault" class="toolbar" style="margin-top:12px"><input name="passphrase" type="password" class="input" style="max-width:320px" required /><button class="btn btn-primary" type="submit">Unlock</button></form></div>` : ""}
     <form data-form="settings">
       <div class="panel"><div class="panel-head"><h2>Deployments</h2></div><div class="form-grid">
@@ -1212,7 +1232,8 @@ function renderSettings() {
       </div><div class="toolbar" style="margin-top:16px"><button class="btn btn-primary" type="submit">Save settings</button></div></div>
     </form>
     <div class="panel"><div class="panel-head"><h2>Watching</h2></div><p class="caption">${state.watch.paused ? "Watching is paused." : "Watching is active for enabled deployments."}</p><div class="toolbar" style="margin-top:12px"><button class="btn btn-secondary" data-action="toggle-pause-watch">${state.watch.paused ? "Resume watching" : "Pause all watching"}</button></div></div>
-    <div class="panel"><div class="panel-head"><h2>Local data</h2></div><p class="mono muted">Config: ${esc(paths.config_dir || "")}</p><p class="mono muted">Database: ${esc(paths.database || "")}</p><p class="mono muted">Logs: ${esc(paths.logs_dir || "")}</p><div class="toolbar" style="margin-top:12px"><button class="btn btn-secondary" data-action="open-logs">Open logs</button><button class="btn btn-danger" data-action="quit">Quit Unki Sling</button></div></div>`;
+    <div class="panel"><div class="panel-head"><h2>Local data</h2></div><p class="mono muted">Config: ${esc(paths.config_dir || "")}</p><p class="mono muted">Database: ${esc(paths.database || "")}</p><p class="mono muted">Logs: ${esc(paths.logs_dir || "")}</p><div class="toolbar" style="margin-top:12px"><button class="btn btn-secondary" data-action="open-logs">Open logs</button><button class="btn btn-danger" data-action="quit">Quit Unki Sling</button></div></div>
+    </div>`;
 }
 
 /* ---------------------------------------------------------------- actions */
@@ -1345,6 +1366,10 @@ async function handleAction(element) {
       await refreshDetail();
       render();
       return;
+    case "toggle-plan":
+      state.planExpanded = !state.planExpanded;
+      render();
+      return;
     case "open-activity":
       await navigate({ name: "activity" });
       return;
@@ -1442,6 +1467,14 @@ async function handleAction(element) {
       state.wizard.step = Math.max(1, state.wizard.step - 1);
       render();
       return;
+    case "wizard-step": {
+      const step = Number(element.dataset.step);
+      if (Number.isFinite(step) && step < state.wizard.step) {
+        state.wizard.step = step;
+        render();
+      }
+      return;
+    }
     case "wizard-next":
       await wizardNext();
       return;
@@ -1832,6 +1865,13 @@ document.addEventListener("change", async (event) => {
     if (element.dataset.rerender === "true") render();
   }
 });
+
+document.addEventListener("toggle", (event) => {
+  const element = event.target;
+  if (state.wizard && element?.matches?.("[data-wizard-advanced]")) {
+    state.wizard.advancedOpen = element.open;
+  }
+}, true);
 
 document.addEventListener("input", (event) => {
   const element = event.target;

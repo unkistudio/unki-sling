@@ -37,6 +37,7 @@
   --shadow-1: 0 1px 3px rgba(0, 0, 0, 0.06);
   --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.08);
   --shadow-3: 0 16px 48px rgba(0, 0, 0, 0.12);
+  --control-h: 38px;
   --font: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
@@ -356,7 +357,7 @@ h3 {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  height: 36px;
+  height: var(--control-h);
   padding: 0 16px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
@@ -478,13 +479,13 @@ h3 {
   color: var(--ink);
 }
 
-.field input,
+.field input:not([type="checkbox"]):not([type="radio"]),
 .field select,
 .field textarea,
 .input {
   width: 100%;
-  min-height: 36px;
-  padding: 8px 12px;
+  height: var(--control-h);
+  padding: 0 12px;
   border: 1px solid var(--hairline);
   border-radius: var(--radius-sm);
   background: var(--canvas);
@@ -496,13 +497,15 @@ h3 {
 }
 
 .field textarea {
+  height: auto;
   min-height: 88px;
+  padding: 8px 12px;
   resize: vertical;
   font-family: var(--mono);
   font-size: 13px;
 }
 
-.field input:focus,
+.field input:not([type="checkbox"]):not([type="radio"]):focus,
 .field select:focus,
 .field textarea:focus,
 .input:focus {
@@ -528,11 +531,17 @@ h3 {
 .input-row {
   display: flex;
   gap: 8px;
+  align-items: stretch;
 }
 
 .input-row input {
   flex: 1;
   min-width: 0;
+}
+
+.input-row .btn {
+  height: var(--control-h);
+  flex: none;
 }
 
 .checkline {
@@ -549,6 +558,9 @@ h3 {
   width: 16px;
   height: 16px;
   margin: 2px 0 0;
+  padding: 0;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 3px;
   accent-color: var(--primary);
   flex: none;
 }
@@ -633,10 +645,17 @@ h3 {
 .chip-input {
   display: flex;
   gap: 8px;
+  align-items: stretch;
 }
 
 .chip-input input {
   flex: 1;
+  min-width: 0;
+}
+
+.chip-input .btn {
+  height: var(--control-h);
+  flex: none;
 }
 
 /* Switch */
@@ -1067,6 +1086,28 @@ h3 {
   font-weight: 500;
 }
 
+button.step {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  font-family: inherit;
+  cursor: default;
+}
+
+button.step:not(:disabled) {
+  cursor: pointer;
+}
+
+button.step:not(:disabled):hover .step-circle {
+  border-color: var(--ink-mute-2);
+}
+
+button.step:disabled {
+  opacity: 1;
+}
+
 .step:last-child { flex: none; }
 
 .step-circle {
@@ -1429,6 +1470,48 @@ h3 {
 
 .panel-head h2 { font-size: 15px; }
 
+.history-runs {
+  margin-bottom: 16px;
+}
+
+.plan-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 2px 0;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(23, 23, 23, 0.36);
+}
+
+.modal {
+  width: min(680px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: 26px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xl);
+  background: var(--canvas);
+  box-shadow: var(--shadow-3);
+}
+
+.modal .panel-head {
+  margin-bottom: 20px;
+}
+
+.modal .form-actions {
+  margin-top: 20px;
+}
+
 /* Tables */
 
 .table-wrap {
@@ -1555,6 +1638,22 @@ tr.clickable:hover td { background: var(--canvas-soft); }
 }
 
 .toolbar .spacer { flex: 1; }
+
+.settings-actions {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hairline-cool);
+}
+
+.settings-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.settings-stack .panel + .panel {
+  margin-top: 0;
+}
 
 /* Toast and alert */
 
