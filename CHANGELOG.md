@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to Unki Sling are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+semantic versioning.
+
+## [0.1.0] - 2026-12-02
+
+### Added
+
+- Edition-2024 Rust workspace with a core library and `unki-sling` CLI.
+- SQLite storage with `user_version` migrations for servers, projects, targets,
+  manifests, runs and settings.
+- OS keychain secret storage with an age-encrypted vault fallback and log
+  redaction.
+- SSH transport on `russh` with key-file, pasted-key and password auth,
+  SHA-256 host-key pinning, command execution, tar.gz streaming, cancellation
+  and prerequisite checks.
+- Source planning for git, filesystem and auto modes, with include/exclude
+  globs, symlink escape rejection and executable detection.
+- Newline-aware staging that hashes the exact bytes uploaded.
+- Deploy pipeline: plan, stage, upload, drift guard, lint checks, generated apply
+  and prune script, permission profiles, snapshots, health checks and manifest
+  tracking.
+- Git revision listing and deploy-by-revision without touching the working tree.
+- Tauri v2 desktop shell with servers, projects, targets, deploy, history and
+  settings views, tray icon, single instance and autostart.
+- Filesystem watcher with 500 ms debounce, per-target queueing and watch events.
+- CLI commands for servers, projects, targets, deploy, verify, runs, revisions,
+  settings and watch.
+- Unit tests across planning, staging, manifest diffing, path validation, shell
+  quoting, redaction, revisions and job bookkeeping.
+- Quickstart and security documentation, MIT licence.
