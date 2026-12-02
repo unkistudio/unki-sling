@@ -9,7 +9,6 @@ description = "Core engine for Unki Sling."
 
 [dependencies]
 age = { version = "0.11", default-features = false }
-async-trait = { workspace = true }
 chrono = { workspace = true }
 directories = { workspace = true }
 flate2 = { workspace = true }

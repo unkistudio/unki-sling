@@ -272,6 +272,43 @@ impl SshClient {
         self.collect(&mut channel, cancel).await
     }
 
+    /// Run a command and stream a reader to its stdin without buffering the
+    /// whole payload in memory.
+    pub async fn exec_with_reader(
+        &self,
+        command: &str,
+        mut reader: impl std::io::Read,
+        cancel: &CancellationToken,
+    ) -> Result<CommandOutput> {
+        let mut channel = self.handle.channel_open_session().await?;
+        channel.exec(true, command).await?;
+        let mut buffer = vec![0u8; 32 * 1024];
+        loop {
+            if cancel.is_cancelled() {
+                let _ = self
+                    .handle
+                    .disconnect(russh::Disconnect::ByApplication, "cancelled", "en")
+                    .await;
+                return Err(Error::Cancelled);
+            }
+            let read = reader
+                .read(&mut buffer)
+                .map_err(|e| Error::Ssh(format!("could not read upload stream: {e}")))?;
+            if read == 0 {
+                break;
+            }
+            channel
+                .data(&buffer[..read])
+                .await
+                .map_err(|_| Error::Ssh("could not write to remote stdin".into()))?;
+        }
+        channel
+            .eof()
+            .await
+            .map_err(|_| Error::Ssh("could not close remote stdin".into()))?;
+        self.collect(&mut channel, cancel).await
+    }
+
     async fn collect(
         &self,
         channel: &mut russh::Channel<client::Msg>,
