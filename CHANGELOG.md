@@ -31,3 +31,13 @@ semantic versioning.
 - Unit tests across planning, staging, manifest diffing, path validation, shell
   quoting, redaction, revisions and job bookkeeping.
 - Quickstart and security documentation, MIT licence.
+
+### Fixed
+
+- Creating a server, project or target through the desktop UI now returns the
+  generated id instead of failing with `not found` after the row was inserted.
+- Password and pasted-key secrets now use the real OS keychain. `keyring` 3.x
+  has no default store, so the earlier build silently used its in-memory mock
+  store and lost secrets on restart.
+- The server form updates its secret label, placeholder and key-path visibility
+  when password or pasted-key authentication is selected.

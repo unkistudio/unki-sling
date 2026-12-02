@@ -13,7 +13,6 @@ chrono = { workspace = true }
 directories = { workspace = true }
 flate2 = { workspace = true }
 globset = { workspace = true }
-keyring = "3.6"
 notify = { workspace = true }
 reqwest = { workspace = true }
 russh = { workspace = true }
@@ -35,3 +34,13 @@ zeroize = { workspace = true }
 [dev-dependencies]
 clap = { workspace = true }
 tempfile = { workspace = true }
+
+# keyring 3.x has no default credential store; each platform must opt in.
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3.6", features = ["windows-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6", features = ["linux-native-sync-persistent", "crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6", features = ["apple-native"] }
