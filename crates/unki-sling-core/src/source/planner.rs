@@ -129,6 +129,7 @@ fn plan_git(project: &Project, root: &Path, matcher: &PathMatcher) -> Result<Vec
     }
 
     let executable = git_executables(root)?;
+    let canonical_root = std::fs::canonicalize(root).map_err(|e| Error::io(root, e))?;
     let mut files = Vec::new();
     for raw in output.stdout.split(|byte| *byte == 0) {
         if raw.is_empty() {
@@ -148,7 +149,23 @@ fn plan_git(project: &Project, root: &Path, matcher: &PathMatcher) -> Result<Vec
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(error) => return Err(Error::io(&abs_path, error)),
         };
-        let size = metadata.len();
+        let size = if metadata.file_type().is_symlink() {
+            let canonical =
+                std::fs::canonicalize(&abs_path).map_err(|e| Error::io(&abs_path, e))?;
+            if !canonical.starts_with(&canonical_root) {
+                return Err(Error::InvalidPath {
+                    path: rel_path.clone(),
+                    reason: "symlink points outside the project root".into(),
+                });
+            }
+            let target = std::fs::metadata(&canonical).map_err(|e| Error::io(&canonical, e))?;
+            if !target.is_file() {
+                continue;
+            }
+            target.len()
+        } else {
+            metadata.len()
+        };
         let executable = executable
             .get(&rel_path)
             .copied()
@@ -440,6 +457,36 @@ mod tests {
         fs::create_dir(dir.path().join(".git")).unwrap();
         let project = Project::new("p", dir.path().to_string_lossy());
         assert_eq!(effective_mode(&project, dir.path()), SourceMode::Git);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn git_mode_rejects_symlinks_that_escape_the_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let run = |args: &[&str]| {
+            let output = Command::new("git")
+                .arg("-C")
+                .arg(root)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "git {args:?} failed");
+        };
+        run(&["init", "-q"]);
+        run(&["config", "user.email", "test@example.org"]);
+        run(&["config", "user.name", "Test"]);
+
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("secret.txt"), b"secret").unwrap();
+        std::os::unix::fs::symlink(outside.path().join("secret.txt"), root.join("leak.txt"))
+            .unwrap();
+        run(&["add", "leak.txt"]);
+        run(&["commit", "-q", "-m", "symlink"]);
+
+        let mut project = Project::new("p", root.to_string_lossy());
+        project.source_mode = SourceMode::Git;
+        assert!(plan_sources(&project).is_err());
     }
 
     #[test]

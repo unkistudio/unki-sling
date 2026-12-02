@@ -40,6 +40,10 @@ With Tauri CLI:
 cargo tauri build
 ```
 
+On Windows this produces an MSI and an NSIS installer under
+`target/release/bundle/`, plus the release binary at
+`target/release/unki-sling-app.exe`.
+
 ## Configure a deployment
 
 The desktop app and CLI share the same SQLite database in the platform config
