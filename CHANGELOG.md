@@ -49,6 +49,9 @@ semantic versioning.
 - A host key can be pinned after a successful key exchange even when the
   supplied credentials fail, so the server can be trusted before the password is
   corrected.
+- Test connection now probes the live host key and reports when it differs from
+  the pinned value, so a changed key can be reviewed and re-trusted. Editing a
+  server's host or port clears the old pinned key automatically.
 - Creating a server, project or target through the desktop UI now returns the
   generated id instead of failing with `not found` after the row was inserted.
 - Password and pasted-key secrets now use the real OS keychain. `keyring` 3.x

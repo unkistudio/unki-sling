@@ -617,6 +617,7 @@ function wizardTestResult(wizard) {
     <div class="notice ${result.ok ? "" : "notice-warn"}" style="margin-top:18px">
       <div><strong>${result.ok ? "Connected." : "Connected, but prerequisites are missing."}</strong></div>
       <div class="mono" style="margin-top:6px">${esc(result.algorithm)} ${esc(result.fingerprint)}</div>
+      ${result.changed && !wizard.serverTrusted ? '<div style="margin-top:6px">This host presented a different key. Verify the new fingerprint out of band, then trust it.</div>' : ""}
       ${result.trusted || wizard.serverTrusted ? '<div style="margin-top:6px">Host key trusted.</div>' : '<div style="margin-top:6px">Verify this fingerprint out of band before trusting it.</div>'}
       ${result.prereqs?.missing?.length ? `<div style="margin-top:6px">Missing tools: ${esc(result.prereqs.missing.join(", "))}</div>` : ""}
     </div>`;
@@ -1323,6 +1324,7 @@ function renderServerTest() {
     <div class="panel" style="margin-bottom:18px">
       <div class="panel-head"><h2>Connection test</h2><button class="btn btn-ghost btn-sm" data-action="close-server-test">Close</button></div>
       <p class="mono muted">${esc(result.algorithm)} ${esc(result.fingerprint)}</p>
+      ${result.changed ? '<p class="notice notice-warn" style="margin-top:10px">This host presented a different key. Verify the new fingerprint out of band, then trust it.</p>' : ""}
       <p style="margin-top:8px"><span class="pill ${result.ok ? "pill-ok" : "pill-warn"}">${result.ok ? "Prerequisites OK" : "Prerequisites missing"}</span></p>
       <pre class="log" style="height:150px;margin-top:12px">${esc(result.details || "")}</pre>
       ${!result.trusted ? `<div class="toolbar" style="margin-top:12px"><button class="btn btn-primary btn-sm" data-action="trust-server" data-id="${esc(server.id)}" data-fingerprint="${esc(result.fingerprint)}">${icon("shield", 14)} Trust this host key</button></div>` : ""}
@@ -2060,6 +2062,9 @@ document.addEventListener("change", async (event) => {
       return;
     }
     if (field.startsWith("server.")) {
+      if (field === "server.host" || field === "server.port") {
+        state.wizard.server.host_key_fingerprint = null;
+      }
       state.wizard.serverTest = null;
       state.wizard.serverTrusted = false;
       const next = document.querySelector('[data-action="wizard-next"]');
@@ -2095,6 +2100,9 @@ document.addEventListener("input", (event) => {
     if (next) next.disabled = !element.value.startsWith("/");
   }
   if (field.startsWith("server.") && field !== "server.host_key_fingerprint") {
+    if (field === "server.host" || field === "server.port") {
+      state.wizard.server.host_key_fingerprint = null;
+    }
     state.wizard.serverTest = null;
     state.wizard.serverTrusted = false;
   }

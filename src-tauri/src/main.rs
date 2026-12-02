@@ -205,6 +205,7 @@ struct ServerTestResult {
     algorithm: String,
     fingerprint: String,
     trusted: bool,
+    changed: bool,
     prereqs: PrereqReport,
     details: String,
 }
@@ -290,6 +291,13 @@ fn save_server(
             server.auth_type.label()
         ));
     }
+    if !server.id.is_empty()
+        && let Ok(existing) = state.store.get_server(&server.id)
+        && (existing.host != server.host || existing.port != server.port)
+    {
+        // A host key belongs to a host, not to a reusable name.
+        server.host_key_fingerprint = None;
+    }
     state.store.save_server(&server).map_err(err)
 }
 
@@ -306,8 +314,12 @@ fn delete_server(state: State<'_, AppState>, id: String) -> Result<(), String> {
 #[tauri::command]
 async fn test_server(state: State<'_, AppState>, id: String) -> Result<ServerTestResult, String> {
     let server = state.store.find_server(&id).map_err(err)?;
-    let (config, _secrets) = ssh_config_for_server(&server, &state.secrets).map_err(err)?;
-    let trusted = server.host_key_fingerprint.is_some();
+    let stored = server.host_key_fingerprint.clone();
+    let (mut config, _secrets) = ssh_config_for_server(&server, &state.secrets).map_err(err)?;
+    // Test connection is the trust workflow: always probe the live key so a
+    // changed fingerprint can be reviewed and re-trusted instead of silently
+    // blocking the server forever.
+    config.expected_fingerprint = None;
     let client = SshClient::connect(&config).await.map_err(err)?;
     let key = client.host_key().clone();
     let prereqs = check_prereqs(&client, &CancellationToken::new())
@@ -315,12 +327,15 @@ async fn test_server(state: State<'_, AppState>, id: String) -> Result<ServerTes
         .map_err(err)?;
     let details = prereqs.details.clone();
     let ok = prereqs.ok;
+    let trusted = stored.as_deref() == Some(key.fingerprint.as_str());
+    let changed = stored.is_some() && !trusted;
     client.disconnect().await.map_err(err)?;
     Ok(ServerTestResult {
         ok,
         algorithm: key.algorithm,
         fingerprint: key.fingerprint,
         trusted,
+        changed,
         prereqs,
         details,
     })
@@ -476,12 +491,13 @@ async fn test_server_draft(
     state: State<'_, AppState>,
     server: DeploymentServerInput,
 ) -> Result<ServerTestResult, String> {
-    let (config, trusted) = match &server {
+    let (config, stored_fingerprint) = match &server {
         DeploymentServerInput::Existing { id } => {
             let stored = state.store.get_server(id).map_err(err)?;
-            let trusted = stored.host_key_fingerprint.is_some();
-            let (config, _) = ssh_config_for_server(&stored, &state.secrets).map_err(err)?;
-            (config, trusted)
+            let stored_fingerprint = stored.host_key_fingerprint.clone();
+            let (mut config, _) = ssh_config_for_server(&stored, &state.secrets).map_err(err)?;
+            config.expected_fingerprint = None;
+            (config, stored_fingerprint)
         }
         DeploymentServerInput::New { .. } => {
             let stored = server.to_server().map_err(err)?;
@@ -507,15 +523,15 @@ async fn test_server_draft(
                     return Err("SSH agent authentication is not enabled".into());
                 }
             };
-            let trusted = stored.host_key_fingerprint.is_some();
+            let stored_fingerprint = stored.host_key_fingerprint.clone();
             let config = SshConfig::new(
                 stored.host.clone(),
                 stored.port,
                 stored.username.clone(),
                 auth,
             )
-            .with_fingerprint(stored.host_key_fingerprint.clone());
-            (config, trusted)
+            .with_fingerprint(stored_fingerprint.clone());
+            (config, stored_fingerprint)
         }
     };
 
@@ -526,12 +542,15 @@ async fn test_server_draft(
         .map_err(err)?;
     let details = prereqs.details.clone();
     let ok = prereqs.ok;
+    let trusted = stored_fingerprint.as_deref() == Some(key.fingerprint.as_str());
+    let changed = stored_fingerprint.is_some() && !trusted;
     client.disconnect().await.map_err(err)?;
     Ok(ServerTestResult {
         ok,
         algorithm: key.algorithm,
         fingerprint: key.fingerprint,
         trusted,
+        changed,
         prereqs,
         details,
     })
