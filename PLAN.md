@@ -532,12 +532,9 @@ This directly answers the most confusing part of the current UI.
 - Real OS keyring enabled per platform; in-memory mock removed.
 - Creation commands return saved ids; no duplicate rows on retry.
 
-## 16. Development fixture (reference only)
+## 16. Manual validation
 
-Never hardcode this in the product.
-
-- Development host `198.51.100.10`, user `root`, key `~/.ssh/id_deploy`.
-- Two validation targets: a webroot tree with 755/644 permissions and a
-  directory tree with 750/640/750 permissions.
-- The fixture is only used to prove deploys, pruning, drift, revisions and watch
-  behaviour after the UX refactor.
+Use a disposable test server that you control. Validate a web tree with
+`755/644` permissions and a directory tree with `750/640/750` permissions. Do
+not commit real hostnames, IP addresses, usernames, key paths, project names or
+customer data to this repository.
