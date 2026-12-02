@@ -18,6 +18,7 @@ use unki_sling_core::config::store::Store;
 use unki_sling_core::deploy::{EventSink, LogStream, Pipeline, RunOptions, ssh_config_for_server};
 use unki_sling_core::secret::SecretManager;
 use unki_sling_core::ssh::{SshClient, check_prereqs};
+use unki_sling_core::watch::{WatchService, WatchTrigger};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -69,7 +70,7 @@ enum Command {
         #[command(subcommand)]
         command: SettingsCommand,
     },
-    /// Start or stop watching a target (Phase 5).
+    /// Watch a target and redeploy on save.
     Watch { target: String },
 }
 
@@ -266,7 +267,7 @@ impl EventSink for CliSink {
 struct Context {
     store: Store,
     secrets: Arc<SecretManager>,
-    pipeline: Pipeline,
+    pipeline: Arc<Pipeline>,
 }
 
 impl Context {
@@ -293,12 +294,12 @@ impl Context {
         }
 
         let sink: Arc<dyn EventSink> = Arc::new(CliSink);
-        let pipeline = Pipeline::new(
+        let pipeline = Arc::new(Pipeline::new(
             store.clone(),
             Arc::clone(&secrets),
             sink,
             paths.run_logs_dir(),
-        );
+        ));
 
         if let Ok(settings) = store.load_settings() {
             let _ = store.prune_runs(settings.log_retention_days);
@@ -336,9 +337,7 @@ async fn run() -> Result<()> {
         Command::Revisions { target } => revisions_command(&context, &target),
         Command::Runs { target, limit } => runs_command(&context, target.as_deref(), limit),
         Command::Settings { command } => settings_command(&context, command),
-        Command::Watch { .. } => {
-            bail!("watch mode arrives in Phase 5; use deploy for now")
-        }
+        Command::Watch { target } => watch_command(&context, &target).await,
     }
 }
 
@@ -721,6 +720,75 @@ fn settings_command(context: &Context, command: SettingsCommand) -> Result<()> {
             Ok(())
         }
     }
+}
+
+struct CliWatchTrigger {
+    pipeline: Arc<Pipeline>,
+    handle: tokio::runtime::Handle,
+    name: String,
+}
+
+impl WatchTrigger for CliWatchTrigger {
+    fn trigger(&self, target_id: &str, paths: &[PathBuf]) {
+        let pipeline = Arc::clone(&self.pipeline);
+        let handle = self.handle.clone();
+        let id = target_id.to_owned();
+        let name = self.name.clone();
+        let count = paths.len();
+        handle.spawn(async move {
+            for _ in 0..2400 {
+                if !pipeline.jobs().is_target_busy(&id) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
+            if pipeline.jobs().is_target_busy(&id) {
+                println!("[{name}] watch skipped: target is still busy");
+                return;
+            }
+            println!("[{name}] {count} change(s), deploying...");
+            let run_id = uuid::Uuid::new_v4().to_string();
+            match pipeline
+                .run_with_id(
+                    &run_id,
+                    &id,
+                    RunOptions {
+                        mode: unki_sling_core::config::models::RunMode::Apply,
+                        force: false,
+                        git_ref: None,
+                        allow_protected: false,
+                    },
+                    CancellationToken::new(),
+                )
+                .await
+            {
+                Ok(outcome) => println!("[{name}] {}", outcome.plan.summary()),
+                Err(error) => eprintln!("[{name}] deploy failed: {error}"),
+            }
+        });
+    }
+}
+
+async fn watch_command(context: &Context, target: &str) -> Result<()> {
+    let target = context.store.find_target(target)?;
+    if target.protected {
+        bail!("protected targets cannot be watched; deploy them manually");
+    }
+    let project = context.store.get_project(&target.project_id)?;
+    let trigger = Arc::new(CliWatchTrigger {
+        pipeline: Arc::clone(&context.pipeline),
+        handle: tokio::runtime::Handle::current(),
+        name: target.name.clone(),
+    });
+    let service = WatchService::new(trigger)?;
+    service.enable(&target, &project)?;
+    println!(
+        "watching {} -> {}; press Ctrl-C to stop",
+        project.local_path, target.remote_path
+    );
+    tokio::signal::ctrl_c().await?;
+    service.shutdown();
+    Ok(())
 }
 
 fn parse_bool(value: &str) -> Result<bool> {
