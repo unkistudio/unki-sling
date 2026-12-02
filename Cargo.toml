@@ -1,5 +1,9 @@
 [workspace]
-members = ["crates/unki-sling-core", "crates/unki-sling-cli"]
+members = [
+    "crates/unki-sling-core",
+    "crates/unki-sling-cli",
+    "src-tauri",
+]
 resolver = "3"
 
 [workspace.package]
@@ -8,10 +12,9 @@ edition = "2024"
 rust-version = "1.100.1"
 license = "MIT"
 authors = ["Unki Sling contributors"]
-repository = "https://github.com/unkisling/unki-sling"
-description = "Deploy local project files to remote POSIX servers over SSH."
 
 [workspace.dependencies]
+age = { version = "0.11", default-features = false }
 anyhow = "1"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive", "env"] }

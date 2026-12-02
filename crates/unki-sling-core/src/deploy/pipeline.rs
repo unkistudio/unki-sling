@@ -192,9 +192,24 @@ impl Pipeline {
         .await
     }
 
-    /// Execute a run.
+    /// Execute a run with an automatically generated identifier.
     pub async fn run(
         &self,
+        target_id: &str,
+        options: RunOptions,
+        cancel: CancellationToken,
+    ) -> Result<RunOutcome> {
+        let run_id = uuid::Uuid::new_v4().to_string();
+        self.run_with_id(&run_id, target_id, options, cancel).await
+    }
+
+    /// Execute a run with a caller-supplied identifier.
+    ///
+    /// The desktop app uses this so it can return the id to the UI before the
+    /// long-running work finishes.
+    pub async fn run_with_id(
+        &self,
+        run_id: &str,
         target_id: &str,
         options: RunOptions,
         cancel: CancellationToken,
@@ -233,7 +248,7 @@ impl Pipeline {
             (None, Vec::new())
         };
 
-        let run_id = uuid::Uuid::new_v4().to_string();
+        let run_id = run_id.to_owned();
         let log_path = self.logs_dir.join(format!("{run_id}.log"));
         let kind = options.mode.kind();
         let mut run = Run {

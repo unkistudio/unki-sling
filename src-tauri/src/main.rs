@@ -1,0 +1,745 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+//! Unki Sling desktop shell.
+//!
+//! Every command is a thin wrapper over `unki-sling-core`; long-running work is
+//! spawned on the Tauri runtime so the window never blocks.
+
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::Serialize;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri_plugin_notification::NotificationExt;
+use tokio_util::sync::CancellationToken;
+
+use tracing_subscriber::EnvFilter;
+use unki_sling_core::config::models::{
+    AppSettings, Project, Revision, Run, RunMode, RunStatus, RunSummary, Server, Target,
+};
+use unki_sling_core::config::{AppPaths, Store};
+use unki_sling_core::deploy::{
+    DeployPlan, DriftReport, EventSink, LogStream, Pipeline, RunOptions, ssh_config_for_server,
+};
+use unki_sling_core::secret::SecretManager;
+use unki_sling_core::ssh::{HostKeyInfo, PrereqReport, SshClient, check_prereqs};
+use unki_sling_core::watch::{WatchService, WatchTrigger};
+
+struct AppState {
+    store: Store,
+    secrets: Arc<SecretManager>,
+    pipeline: Arc<Pipeline>,
+    watch: Arc<WatchService>,
+    paths: AppPaths,
+    _log_guard: Option<tracing_appender::non_blocking::WorkerGuard>,
+}
+
+struct AppWatchTrigger {
+    app: AppHandle,
+}
+
+impl WatchTrigger for AppWatchTrigger {
+    fn trigger(&self, target_id: &str, paths: &[PathBuf]) {
+        let app = self.app.clone();
+        let target_id = target_id.to_owned();
+        let paths = paths.to_vec();
+        let _ = app.emit(
+            "watch:event",
+            serde_json::json!({ "target_id": target_id, "paths": paths }),
+        );
+
+        tauri::async_runtime::spawn(async move {
+            let pipeline = {
+                let state = app.state::<AppState>();
+                Arc::clone(&state.pipeline)
+            };
+
+            // One active run per target: wait briefly for the previous run.
+            for _ in 0..2400 {
+                if !pipeline.jobs().is_target_busy(&target_id) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+            if pipeline.jobs().is_target_busy(&target_id) {
+                notify(&app, "Watch deploy skipped: the target is still busy");
+                return;
+            }
+
+            let run_id = uuid::Uuid::new_v4().to_string();
+            let options = RunOptions {
+                mode: RunMode::Apply,
+                force: false,
+                git_ref: None,
+                allow_protected: false,
+            };
+            match pipeline
+                .run_with_id(&run_id, &target_id, options, CancellationToken::new())
+                .await
+            {
+                Ok(outcome) if outcome.run.status == RunStatus::Ok => {
+                    notify(
+                        &app,
+                        &format!("Watch deploy finished: {}", outcome.plan.summary()),
+                    );
+                }
+                Ok(outcome) => notify(
+                    &app,
+                    &format!("Watch deploy failed: {}", outcome.run.status.as_str()),
+                ),
+                Err(error) => notify(&app, &format!("Watch deploy failed: {error}")),
+            }
+        });
+    }
+}
+
+fn notify(app: &AppHandle, body: &str) {
+    let _ = app
+        .notification()
+        .builder()
+        .title("Unki Sling")
+        .body(body)
+        .show();
+}
+
+fn init_logging(logs_dir: &Path) -> Option<tracing_appender::non_blocking::WorkerGuard> {
+    std::fs::create_dir_all(logs_dir).ok()?;
+    let appender = tracing_appender::rolling::daily(logs_dir, "unki-sling.log");
+    let (writer, guard) = tracing_appender::non_blocking(appender);
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(writer)
+        .with_ansi(false)
+        .try_init();
+    Some(guard)
+}
+
+#[derive(Clone)]
+struct TauriSink {
+    app: AppHandle,
+}
+
+impl EventSink for TauriSink {
+    fn log(&self, run_id: &str, stream: LogStream, line: &str) {
+        let stream = match stream {
+            LogStream::Stdout => "stdout",
+            LogStream::Stderr => "stderr",
+            LogStream::Info => "info",
+        };
+        let _ = self.app.emit(
+            "deploy:log",
+            serde_json::json!({ "run_id": run_id, "stream": stream, "line": line }),
+        );
+    }
+
+    fn state(&self, run_id: &str, status: RunStatus, summary: &RunSummary) {
+        let _ = self.app.emit(
+            "deploy:state",
+            serde_json::json!({ "run_id": run_id, "status": status.as_str(), "summary": summary }),
+        );
+    }
+
+    fn host_key(&self, server_id: &str, host: &str, info: &HostKeyInfo) {
+        let _ = self.app.emit(
+            "hostkey:prompt",
+            serde_json::json!({
+                "server_id": server_id,
+                "host": host,
+                "algorithm": info.algorithm,
+                "fingerprint": info.fingerprint,
+            }),
+        );
+    }
+}
+
+fn err(error: impl std::fmt::Display) -> String {
+    error.to_string()
+}
+
+fn preflight(
+    state: &AppState,
+    target_id: &str,
+    mode: RunMode,
+    allow_protected: bool,
+) -> Result<(), String> {
+    let target = state.store.get_target(target_id).map_err(err)?;
+    let server = state.store.get_server(&target.server_id).map_err(err)?;
+    if target.protected && mode == RunMode::Apply && !allow_protected {
+        return Err(format!("target {} is protected", target.name));
+    }
+    if server.host_key_fingerprint.is_none() && mode != RunMode::Dry {
+        return Err(format!(
+            "host key for {} is not trusted yet; run Test connection and trust the fingerprint",
+            server.host
+        ));
+    }
+    if state.pipeline.jobs().is_target_busy(target_id) {
+        return Err(format!("target {} already has an active run", target.name));
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct ServerTestResult {
+    ok: bool,
+    algorithm: String,
+    fingerprint: String,
+    trusted: bool,
+    prereqs: PrereqReport,
+    details: String,
+}
+
+#[derive(Serialize)]
+struct RunDetail {
+    run: Run,
+    log_tail: String,
+}
+
+#[derive(Serialize)]
+struct WatchStatus {
+    target_id: String,
+    name: String,
+    watching: bool,
+}
+
+#[derive(Serialize)]
+struct PathsInfo {
+    config_dir: String,
+    data_dir: String,
+    logs_dir: String,
+    database: String,
+}
+
+#[derive(Serialize)]
+struct VaultStatus {
+    exists: bool,
+    locked: bool,
+    path: String,
+}
+
+#[tauri::command]
+fn vault_status(state: State<'_, AppState>) -> VaultStatus {
+    let path = state.secrets.vault_path().to_path_buf();
+    VaultStatus {
+        exists: path.exists(),
+        locked: state.secrets.vault_locked(),
+        path: path.display().to_string(),
+    }
+}
+
+#[tauri::command]
+fn unlock_vault(state: State<'_, AppState>, passphrase: String) -> Result<bool, String> {
+    state.secrets.unlock_vault(&passphrase).map_err(err)?;
+    Ok(true)
+}
+
+#[tauri::command]
+fn list_servers(state: State<'_, AppState>) -> Result<Vec<Server>, String> {
+    state.store.list_servers().map_err(err)
+}
+
+#[tauri::command]
+fn save_server(
+    state: State<'_, AppState>,
+    mut server: Server,
+    secret: Option<String>,
+) -> Result<Server, String> {
+    if let Some(value) = secret.filter(|value| !value.is_empty()) {
+        let reference = server
+            .secret_ref
+            .clone()
+            .unwrap_or_else(SecretManager::generate_ref);
+        state.secrets.set(&reference, &value).map_err(err)?;
+        server.secret_ref = Some(reference);
+    }
+    if server.auth_type.requires_secret() && server.secret_ref.is_none() {
+        return Err(format!(
+            "{} authentication requires a secret",
+            server.auth_type.label()
+        ));
+    }
+    state.store.save_server(&server).map_err(err)?;
+    state.store.get_server(&server.id).map_err(err)
+}
+
+#[tauri::command]
+fn delete_server(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let server = state.store.find_server(&id).map_err(err)?;
+    state.store.delete_server(&server.id).map_err(err)?;
+    if let Some(reference) = server.secret_ref {
+        let _ = state.secrets.delete(&reference);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn test_server(state: State<'_, AppState>, id: String) -> Result<ServerTestResult, String> {
+    let server = state.store.find_server(&id).map_err(err)?;
+    let (config, _secrets) = ssh_config_for_server(&server, &state.secrets).map_err(err)?;
+    let trusted = server.host_key_fingerprint.is_some();
+    let client = SshClient::connect(&config).await.map_err(err)?;
+    let key = client.host_key().clone();
+    let prereqs = check_prereqs(&client, &CancellationToken::new())
+        .await
+        .map_err(err)?;
+    let details = prereqs.details.clone();
+    let ok = prereqs.ok;
+    client.disconnect().await.map_err(err)?;
+    Ok(ServerTestResult {
+        ok,
+        algorithm: key.algorithm,
+        fingerprint: key.fingerprint,
+        trusted,
+        prereqs,
+        details,
+    })
+}
+
+#[tauri::command]
+async fn trust_host_key(
+    state: State<'_, AppState>,
+    server_id: String,
+    fingerprint: String,
+) -> Result<(), String> {
+    let server = state.store.find_server(&server_id).map_err(err)?;
+    let (mut config, _secrets) = ssh_config_for_server(&server, &state.secrets).map_err(err)?;
+    config.expected_fingerprint = Some(fingerprint.clone());
+    let client = SshClient::connect(&config).await.map_err(err)?;
+    client.disconnect().await.map_err(err)?;
+    state
+        .store
+        .set_host_fingerprint(&server.id, &fingerprint)
+        .map_err(err)
+}
+
+#[tauri::command]
+fn list_projects(state: State<'_, AppState>) -> Result<Vec<Project>, String> {
+    state.store.list_projects().map_err(err)
+}
+
+#[tauri::command]
+fn save_project(state: State<'_, AppState>, project: Project) -> Result<Project, String> {
+    if project.local_path.trim().is_empty() {
+        return Err("local path is required".into());
+    }
+    state.store.save_project(&project).map_err(err)?;
+    state.store.get_project(&project.id).map_err(err)
+}
+
+#[tauri::command]
+fn delete_project(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    if let Ok(targets) = state.store.list_targets(Some(&id)) {
+        for target in targets {
+            let _ = state.watch.disable(&target.id);
+        }
+    }
+    state.store.delete_project(&id).map_err(err)
+}
+
+#[tauri::command]
+fn list_targets(
+    state: State<'_, AppState>,
+    project_id: Option<String>,
+) -> Result<Vec<Target>, String> {
+    state.store.list_targets(project_id.as_deref()).map_err(err)
+}
+
+#[tauri::command]
+fn save_target(state: State<'_, AppState>, target: Target) -> Result<Target, String> {
+    if target.remote_path.trim().is_empty() {
+        return Err("remote path is required".into());
+    }
+    if target.watch && target.protected {
+        return Err("protected targets cannot be watched; deploy them manually".into());
+    }
+    state.store.save_target(&target).map_err(err)?;
+    let saved = state.store.get_target(&target.id).map_err(err)?;
+    if saved.watch {
+        let project = state.store.get_project(&saved.project_id).map_err(err)?;
+        if let Err(error) = state.watch.enable(&saved, &project) {
+            let _ = state.store.set_watch(&saved.id, false);
+            return Err(err(error));
+        }
+    } else {
+        let _ = state.watch.disable(&saved.id);
+    }
+    Ok(saved)
+}
+
+#[tauri::command]
+fn delete_target(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let _ = state.watch.disable(&id);
+    state.store.delete_target(&id).map_err(err)
+}
+
+#[tauri::command]
+async fn plan_deploy(
+    state: State<'_, AppState>,
+    target_id: String,
+    git_ref: Option<String>,
+) -> Result<DeployPlan, String> {
+    let pipeline = Arc::clone(&state.pipeline);
+    pipeline
+        .preview(&target_id, git_ref.as_deref())
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+async fn start_deploy(
+    state: State<'_, AppState>,
+    target_id: String,
+    mode: String,
+    force: bool,
+    allow_protected: bool,
+) -> Result<String, String> {
+    let mode = RunMode::from_str(&mode).map_err(err)?;
+    preflight(&state, &target_id, mode, allow_protected)?;
+    let pipeline = Arc::clone(&state.pipeline);
+    let run_id = uuid::Uuid::new_v4().to_string();
+    let task_id = run_id.clone();
+    tauri::async_runtime::spawn(async move {
+        let options = RunOptions {
+            mode,
+            force,
+            git_ref: None,
+            allow_protected,
+        };
+        if let Err(error) = pipeline
+            .run_with_id(&task_id, &target_id, options, CancellationToken::new())
+            .await
+        {
+            eprintln!("deploy run failed: {error}");
+        }
+    });
+    Ok(run_id)
+}
+
+#[tauri::command]
+async fn deploy_revision(
+    state: State<'_, AppState>,
+    target_id: String,
+    sha: String,
+    allow_protected: bool,
+) -> Result<String, String> {
+    preflight(&state, &target_id, RunMode::Apply, allow_protected)?;
+    let pipeline = Arc::clone(&state.pipeline);
+    let run_id = uuid::Uuid::new_v4().to_string();
+    let task_id = run_id.clone();
+    tauri::async_runtime::spawn(async move {
+        let options = RunOptions {
+            mode: RunMode::Apply,
+            force: false,
+            git_ref: Some(sha),
+            allow_protected,
+        };
+        if let Err(error) = pipeline
+            .run_with_id(&task_id, &target_id, options, CancellationToken::new())
+            .await
+        {
+            eprintln!("revision deploy failed: {error}");
+        }
+    });
+    Ok(run_id)
+}
+
+#[tauri::command]
+fn cancel_run(state: State<'_, AppState>, run_id: String) -> bool {
+    state.pipeline.jobs().cancel(&run_id)
+}
+
+#[tauri::command]
+async fn verify_target(
+    state: State<'_, AppState>,
+    target_id: String,
+) -> Result<DriftReport, String> {
+    let pipeline = Arc::clone(&state.pipeline);
+    let (report, _run) = pipeline
+        .verify(&target_id, CancellationToken::new())
+        .await
+        .map_err(err)?;
+    Ok(report)
+}
+
+#[tauri::command]
+fn list_runs(
+    state: State<'_, AppState>,
+    target_id: Option<String>,
+    page: u32,
+) -> Result<Vec<Run>, String> {
+    state
+        .store
+        .list_runs(target_id.as_deref(), 50, page.saturating_mul(50))
+        .map_err(err)
+}
+
+#[tauri::command]
+fn get_run(state: State<'_, AppState>, run_id: String) -> Result<RunDetail, String> {
+    let run = state.store.get_run(&run_id).map_err(err)?;
+    let log_tail = run
+        .log_path
+        .as_deref()
+        .map(read_log_tail)
+        .unwrap_or_default();
+    Ok(RunDetail { run, log_tail })
+}
+
+#[tauri::command]
+fn list_revisions(state: State<'_, AppState>, target_id: String) -> Result<Vec<Revision>, String> {
+    state.pipeline.revisions(&target_id).map_err(err)
+}
+
+#[tauri::command]
+fn set_watch(state: State<'_, AppState>, target_id: String, enabled: bool) -> Result<(), String> {
+    if enabled {
+        let target = state.store.get_target(&target_id).map_err(err)?;
+        if target.protected {
+            return Err("protected targets cannot be watched; deploy them manually".into());
+        }
+        let project = state.store.get_project(&target.project_id).map_err(err)?;
+        state.watch.enable(&target, &project).map_err(err)?;
+    } else {
+        state.watch.disable(&target_id).map_err(err)?;
+    }
+    state.store.set_watch(&target_id, enabled).map_err(err)
+}
+
+#[tauri::command]
+fn get_watch_status(state: State<'_, AppState>) -> Result<Vec<WatchStatus>, String> {
+    let targets = state.store.list_targets(None).map_err(err)?;
+    Ok(targets
+        .into_iter()
+        .map(|target| WatchStatus {
+            watching: target.watch && state.watch.is_watching(&target.id),
+            target_id: target.id,
+            name: target.name,
+        })
+        .collect())
+}
+
+#[tauri::command]
+fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
+    state.store.load_settings().map_err(err)
+}
+
+#[tauri::command]
+fn save_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    settings: AppSettings,
+) -> Result<AppSettings, String> {
+    state.store.save_settings(&settings).map_err(err)?;
+    use tauri_plugin_autostart::ManagerExt as _;
+    let manager = app.autolaunch();
+    let result = if settings.autostart {
+        manager.enable()
+    } else {
+        manager.disable()
+    };
+    if let Err(error) = result {
+        eprintln!("autostart update failed: {error}");
+    }
+    Ok(settings)
+}
+
+#[tauri::command]
+fn get_paths(state: State<'_, AppState>) -> PathsInfo {
+    PathsInfo {
+        config_dir: state.paths.config_dir().display().to_string(),
+        data_dir: state.paths.data_dir().display().to_string(),
+        logs_dir: state.paths.logs_dir().display().to_string(),
+        database: state.paths.database_path().display().to_string(),
+    }
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    if let Some(state) = app.try_state::<AppState>() {
+        state.watch.shutdown();
+    }
+    app.exit(0);
+}
+
+fn read_log_tail(path: &str) -> String {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return String::new();
+    };
+    let mut lines: Vec<&str> = text.lines().collect();
+    if lines.len() > 400 {
+        lines = lines.split_off(lines.len() - 400);
+    }
+    lines.join("\n")
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn build_tray(app: &mut tauri::App) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show", "Show Unki Sling", true, None::<&str>)?;
+    let pause = MenuItem::with_id(app, "pause", "Pause watching", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &pause, &quit])?;
+
+    let mut builder = TrayIconBuilder::new()
+        .menu(&menu)
+        .tooltip("Unki Sling")
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => show_main(app),
+            "pause" => {
+                if let Some(state) = app.try_state::<AppState>() {
+                    let paused = state.watch.toggle_paused();
+                    let _ = app.emit("watch:paused", paused);
+                }
+            }
+            "quit" => {
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.watch.shutdown();
+                }
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main(tray.app_handle());
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder.build(app)?;
+    Ok(())
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            show_main(app);
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
+        .setup(|app| {
+            let paths = AppPaths::discover()?;
+            paths.ensure()?;
+            let log_guard = init_logging(&paths.logs_dir());
+            tracing::info!("Unki Sling {} starting", unki_sling_core::VERSION);
+            let store = Store::open(paths.database_path())?;
+
+            let secrets = Arc::new(SecretManager::with_default_service(paths.config_dir()));
+            if paths.secrets_path().exists()
+                && let Ok(passphrase) = std::env::var("UNKI_SLING_VAULT_PASSPHRASE")
+            {
+                let _ = secrets.unlock_vault(&passphrase);
+            }
+
+            if let Ok(settings) = store.load_settings() {
+                let _ = store.prune_runs(settings.log_retention_days);
+            }
+
+            let sink: Arc<dyn EventSink> = Arc::new(TauriSink {
+                app: app.handle().clone(),
+            });
+            let pipeline = Arc::new(Pipeline::new(
+                store.clone(),
+                Arc::clone(&secrets),
+                sink,
+                paths.run_logs_dir(),
+            ));
+
+            let watch = Arc::new(WatchService::new(Arc::new(AppWatchTrigger {
+                app: app.handle().clone(),
+            }))?);
+            let startup_targets = store.list_targets(None).unwrap_or_default();
+
+            app.manage(AppState {
+                store,
+                secrets,
+                pipeline,
+                watch: Arc::clone(&watch),
+                paths,
+                _log_guard: log_guard,
+            });
+
+            for target in startup_targets {
+                if target.watch
+                    && !target.protected
+                    && let Ok(project) = app
+                        .state::<AppState>()
+                        .store
+                        .get_project(&target.project_id)
+                {
+                    let _ = watch.enable(&target, &project);
+                }
+            }
+
+            build_tray(app)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle();
+                let state = app.state::<AppState>();
+                let watching = state
+                    .store
+                    .list_targets(None)
+                    .map(|targets| targets.into_iter().any(|target| target.watch))
+                    .unwrap_or(false);
+                if watching {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            list_servers,
+            save_server,
+            delete_server,
+            test_server,
+            trust_host_key,
+            list_projects,
+            save_project,
+            delete_project,
+            list_targets,
+            save_target,
+            delete_target,
+            plan_deploy,
+            start_deploy,
+            deploy_revision,
+            cancel_run,
+            verify_target,
+            list_runs,
+            get_run,
+            list_revisions,
+            set_watch,
+            get_watch_status,
+            get_settings,
+            save_settings,
+            get_paths,
+            vault_status,
+            unlock_vault,
+            quit_app,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Unki Sling");
+}

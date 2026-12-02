@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Unki Sling</title>
+    <link rel="stylesheet" href="pico.min.css" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 64 64" width="28" height="28">
+              <path d="M14 42c8 10 28 10 36 0" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" />
+              <rect x="25" y="19" width="14" height="14" rx="2" fill="#f97316" transform="rotate(45 32 26)" />
+            </svg>
+          </span>
+          <span>
+            <strong>Unki Sling</strong>
+            <small>SSH deploys</small>
+          </span>
+        </div>
+
+        <nav class="nav" aria-label="Main">
+          <button data-view="deploy" class="nav-item">Deploy</button>
+          <button data-view="servers" class="nav-item">Servers</button>
+          <button data-view="projects" class="nav-item">Projects</button>
+          <button data-view="targets" class="nav-item">Targets</button>
+          <button data-view="history" class="nav-item">History</button>
+          <button data-view="settings" class="nav-item">Settings</button>
+        </nav>
+
+        <div class="sidebar-foot">
+          <span class="dot" id="watch-indicator"></span>
+          <span id="watch-label">Watch idle</span>
+          <small id="version">v0.1.0</small>
+        </div>
+      </aside>
+
+      <main class="content">
+        <header class="topbar">
+          <div>
+            <h1 id="view-title">Deploy</h1>
+            <p id="view-subtitle" class="muted">Plan, deploy and verify a target.</p>
+          </div>
+          <div id="top-actions" class="top-actions"></div>
+        </header>
+
+        <div id="alert" role="alert"></div>
+        <section id="view" class="view"></section>
+      </main>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="app.js"></script>
+  </body>
+</html>
