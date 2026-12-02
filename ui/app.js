@@ -539,7 +539,7 @@ function wizardNewServer(wizard) {
       </div>
       <div class="field full">
         <label for="w-server-secret">${secretLabel(auth)}</label>
-        <input id="w-server-secret" type="password" autocomplete="new-password" data-wfield="server.secret" value="${esc(wizard.server.secret)}" placeholder="${auth === "key_file" ? "Only if the key is encrypted" : "Required"}" />
+        <input id="w-server-secret" type="password" autocomplete="new-password" data-wfield="server.secret" value="" placeholder="${auth === "key_file" ? "Only if the key is encrypted" : "Required"}" />
         <span class="hint">Stored in the OS keychain, never in the database.</span>
       </div>
       <div class="field full"><label for="w-server-sudo">sudo command (optional)</label><input id="w-server-sudo" data-wfield="server.sudo" value="${esc(wizard.server.sudo)}" placeholder="sudo" /></div>
@@ -1352,9 +1352,15 @@ async function handleAction(element) {
       state.running = true;
       state.runStatus = "running";
       state.detailTab = "changes";
-      const runId = await invoke("deploy_revision", { targetId: summary.id, sha, allowProtected: true });
-      state.runId = runId;
-      render();
+      try {
+        state.runId = await invoke("deploy_revision", { targetId: summary.id, sha, allowProtected: true });
+        render();
+      } catch (error) {
+        state.running = false;
+        state.runStatus = null;
+        render();
+        toastError(error);
+      }
       return;
     }
     case "refresh-activity":
@@ -1745,6 +1751,8 @@ document.addEventListener("change", async (event) => {
     if (field.startsWith("server.")) {
       state.wizard.serverTest = null;
       state.wizard.serverTrusted = false;
+      render();
+      return;
     }
     if (field === "protected" && state.wizard.protected) {
       state.wizard.startWatching = false;
