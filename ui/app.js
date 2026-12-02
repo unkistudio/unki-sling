@@ -58,6 +58,7 @@ const state = {
 };
 
 const $ = (selector) => document.querySelector(selector);
+const watchBusy = new Set();
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -1049,8 +1050,9 @@ function renderDeployment() {
   const watching = isWatching(summary);
   return `
     <div class="detail-head">
-      <div>
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <div class="detail-head-main">
+        <span class="eyebrow">Deployment</span>
+        <div class="detail-title-row">
           <h1>${esc(summary.name)}</h1>
           ${statusPill(summary)}
           ${summary.protected ? '<span class="pill pill-warn">Ask first</span>' : ""}
@@ -1060,16 +1062,18 @@ function renderDeployment() {
           <span class="route-arrow">${icon("arrow", 14)}</span>
           <span>${esc(summary.server_name)}:${esc(summary.remote_path)}</span>
         </div>
+        <div class="detail-meta">${statusText(summary)}</div>
       </div>
       <div class="detail-actions">
-        <button class="btn btn-primary" data-action="deploy" data-id="${esc(summary.id)}" ${state.running ? "disabled" : ""}>${icon("play", 15)} Deploy</button>
+        ${state.detailTab === "changes"
+          ? '<span class="detail-hint">Deploy controls are below the change list.</span>'
+          : '<button class="link-button detail-hint" data-action="detail-tab" data-tab="changes">Open Changes to deploy</button>'}
         <label class="switch">
           <input type="checkbox" data-action="watch-toggle" data-id="${esc(summary.id)}" ${watching ? "checked" : ""} />
           <span class="switch-track"></span>
           Auto-deploy
         </label>
         <button class="btn btn-secondary" data-action="verify" data-id="${esc(summary.id)}" ${state.running ? "disabled" : ""}>Check server</button>
-        <button class="btn btn-ghost btn-icon" data-action="open-activity" title="Activity">${icon("more", 18)}</button>
       </div>
     </div>
     <div class="tabs">
@@ -1417,47 +1421,49 @@ async function startDeployment(id, mode, allowProtected = false) {
   }
 }
 
+function setWatchLocal(id, watching) {
+  const item = state.watch.items.find((entry) => entry.target_id === id);
+  if (item) {
+    item.watching = watching;
+  } else {
+    state.watch.items.push({ target_id: id, name: deploymentById(id)?.name || "", watching });
+  }
+  const deployment = deploymentById(id);
+  if (deployment) deployment.watch = watching;
+  if (state.detail?.summary.id === id) {
+    state.detail.summary.watch = watching;
+    state.detail.target.watch = watching;
+  }
+  updateWatchFooter();
+}
+
 async function toggleWatch(deployment, enabled) {
   if (!deployment) return;
+  if (watchBusy.has(deployment.id)) {
+    render();
+    return;
+  }
   if (enabled && deployment.protected) {
     toast("Protected deployments cannot be watched. Deploy them manually.", "error");
     render();
     return;
   }
+
+  const id = deployment.id;
+  watchBusy.add(id);
+  setWatchLocal(id, enabled);
+  render();
+
   try {
-    if (enabled) {
-      let plan = null;
-      try {
-        plan = await invoke("preview_deployment", { id: deployment.id });
-      } catch {
-        plan = null;
-      }
-      const changes = plan ? plan.added.length + plan.changed.length + plan.deleted.length : 0;
-      const deployNow = changes > 0
-        ? await askConfirm({
-            title: "Deploy pending changes?",
-            message: `${changes} pending change(s) will be deployed when watching starts. Deploy them now?`,
-            confirmLabel: "Deploy and watch",
-            cancelLabel: "Just watch",
-          })
-        : false;
-      await invoke("set_watch", { targetId: deployment.id, enabled: true });
-      toast("Watching for changes", "ok");
-      await refreshDeployments();
-      if (state.route.name === "deployment") await refreshDetail();
-      render();
-      if (deployNow) await startDeployment(deployment.id, "apply", true);
-    } else {
-      await invoke("set_watch", { targetId: deployment.id, enabled: false });
-      toast("Watching stopped", "ok");
-      await refreshDeployments();
-      if (state.route.name === "deployment") await refreshDetail();
-      render();
-    }
+    await invoke("set_watch", { targetId: id, enabled });
+    toast(enabled ? "Watching for changes" : "Watching stopped", "ok");
+    refreshDeployments().then(() => render()).catch(() => {});
   } catch (error) {
-    toastError(error);
-    await refreshDeployments();
+    setWatchLocal(id, !enabled);
     render();
+    toastError(error);
+  } finally {
+    watchBusy.delete(id);
   }
 }
 
@@ -1537,9 +1543,6 @@ async function handleAction(element) {
           input.focus();
         }
       });
-      return;
-    case "open-activity":
-      await navigate({ name: "activity" });
       return;
     case "delete-deployment": {
       const summary = state.detail?.summary;

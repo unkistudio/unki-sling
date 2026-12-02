@@ -1355,8 +1355,21 @@ button.step:disabled {
   margin-bottom: 22px;
 }
 
+.detail-head-main {
+  min-width: 0;
+}
+
+.detail-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
 .detail-head h1 {
-  font-size: 28px;
+  font-size: 30px;
+  letter-spacing: -0.5px;
 }
 
 .detail-route {
@@ -1364,18 +1377,30 @@ button.step:disabled {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  margin-top: 6px;
+  margin-top: 8px;
   font-family: var(--mono);
   font-size: 12px;
   color: var(--ink-mute);
 }
 
+.detail-meta {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--ink-mute-2);
+}
+
 .detail-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
   justify-content: flex-end;
+  padding-top: 20px;
+}
+
+.detail-hint {
+  font-size: 12px;
+  color: var(--ink-mute-2);
 }
 
 .tabs {
