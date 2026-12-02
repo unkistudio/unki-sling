@@ -1,0 +1,60 @@
+# Rust
+/target
+**/*.rs.bk
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.dll
+
+# Cargo/Tauri generated artefacts
+/gen
+src-tauri/gen/
+src-tauri/target/
+
+# Local build output
+/dist
+/release
+*.msi
+*.exe
+*.AppImage
+*.deb
+*.rpm
+*.dmg
+
+# Frontend tooling artefacts (the project itself does not use Node)
+node_modules/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Local data, databases and secrets
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+secrets.age
+*.age
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+
+# Editor / OS noise
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local test fixtures and deployment scratch space
+/tmp/
+/fixtures-local/
+/.scratch/

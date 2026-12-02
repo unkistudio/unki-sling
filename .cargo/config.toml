@@ -1,0 +1,4 @@
+[build]
+# Large Windows-only dependency crates (windows, webview2-com) are memory
+# hungry. Keep one job at a time so the desktop stays responsive.
+jobs = 1
