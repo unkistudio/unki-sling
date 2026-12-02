@@ -413,6 +413,7 @@ fn save_deployment(
     if request.deployment.protected && request.deployment.watch {
         return Err("protected deployments cannot be watched; deploy them manually".into());
     }
+    request.deployment.validate().map_err(err)?;
     let resolved = resolve_server(&state, &request.server)?;
     let mut summary = match state
         .store

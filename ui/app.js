@@ -21,6 +21,8 @@ const AUTH_LABELS = {
   password: "Password",
 };
 
+const SOURCE_LABELS = { auto: "Automatic", git: "Git", files: "Folder" };
+
 const state = {
   route: { name: "deployments" },
   deployments: [],
@@ -290,6 +292,7 @@ function render() {
 
 function topActions() {
   if (state.route.name === "deployments") {
+    if (!state.deployments.length) return "";
     return `<button class="btn btn-primary" data-action="new-deployment">${icon("plus", 16)} New deployment</button>`;
   }
   if (state.route.name === "servers") {
@@ -969,7 +972,7 @@ function renderChangesTab() {
         <div class="panel">
           <h2>Deployment</h2>
           <div class="summary-list" style="margin-top:14px">
-            ${summaryRow("Source", state.detail.summary.source_mode)}
+            ${summaryRow("Source", SOURCE_LABELS[state.detail.summary.source_mode] || state.detail.summary.source_mode)}
             ${summaryRow("Checks", state.detail.target.checks.length || "None")}
             ${summaryRow("Permissions", state.detail.target.apply_permissions ? "Managed" : "Keep as-is")}
             ${summaryRow("Protected", state.detail.target.protected ? "Yes" : "No")}
