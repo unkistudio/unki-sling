@@ -42,6 +42,13 @@ semantic versioning.
 
 ### Fixed
 
+- Password inputs keep their value while testing or trusting a server instead
+  of being cleared by a re-render.
+- Password and pasted-key servers hide the key-file path field, and key-file
+  fields have a native file picker in both the wizard and the server form.
+- A host key can be pinned after a successful key exchange even when the
+  supplied credentials fail, so the server can be trusted before the password is
+  corrected.
 - Creating a server, project or target through the desktop UI now returns the
   generated id instead of failing with `not found` after the row was inserted.
 - Password and pasted-key secrets now use the real OS keychain. `keyring` 3.x

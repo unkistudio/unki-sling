@@ -335,8 +335,19 @@ async fn trust_host_key(
     let server = state.store.find_server(&server_id).map_err(err)?;
     let (mut config, _secrets) = ssh_config_for_server(&server, &state.secrets).map_err(err)?;
     config.expected_fingerprint = Some(fingerprint.clone());
-    let client = SshClient::connect(&config).await.map_err(err)?;
-    client.disconnect().await.map_err(err)?;
+    match SshClient::connect(&config).await {
+        Ok(client) => {
+            let _ = client.disconnect().await;
+        }
+        Err(error) => {
+            // Host-key verification happens before authentication. If only the
+            // credentials failed, the supplied fingerprint was still proven by
+            // the live server, so it is safe to pin.
+            if !matches!(error, unki_sling_core::Error::AuthFailed { .. }) {
+                return Err(err(error));
+            }
+        }
+    }
     state
         .store
         .set_host_fingerprint(&server.id, &fingerprint)

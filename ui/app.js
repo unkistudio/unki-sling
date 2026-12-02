@@ -45,6 +45,7 @@ const state = {
   followId: null,
   serverForm: null,
   serverTest: null,
+  serverTestError: "",
   activity: { runs: [], run: null, filter: "" },
   loading: false,
 };
@@ -535,11 +536,14 @@ function wizardNewServer(wizard) {
       </div>
       <div class="field" ${auth === "key_file" ? "" : 'style="display:none"'}>
         <label for="w-server-key">Key file path</label>
-        <input id="w-server-key" data-wfield="server.key_path" value="${esc(wizard.server.key_path)}" placeholder="C:\\Users\\you\\.ssh\\id_ed25519" />
+        <div class="input-row">
+          <input id="w-server-key" data-wfield="server.key_path" value="${esc(wizard.server.key_path)}" placeholder="C:\\Users\\you\\.ssh\\id_ed25519" />
+          <button class="btn btn-secondary" type="button" data-action="wizard-browse-key">${icon("folder", 15)} Browse</button>
+        </div>
       </div>
       <div class="field full">
         <label for="w-server-secret">${secretLabel(auth)}</label>
-        <input id="w-server-secret" type="password" autocomplete="new-password" data-wfield="server.secret" value="" placeholder="${auth === "key_file" ? "Only if the key is encrypted" : "Required"}" />
+        <input id="w-server-secret" type="password" autocomplete="new-password" data-wfield="server.secret" value="${esc(wizard.server.secret)}" placeholder="${auth === "key_file" ? "Only if the key is encrypted" : "Required"}" />
         <span class="hint">Stored in the OS keychain, never in the database.</span>
       </div>
       <div class="field full"><label for="w-server-sudo">sudo command (optional)</label><input id="w-server-sudo" data-wfield="server.sudo" value="${esc(wizard.server.sudo)}" placeholder="sudo" /></div>
@@ -775,6 +779,8 @@ async function testWizardServer() {
     render();
     toast(result.ok ? "Connection OK" : "Connected, prerequisites missing", result.ok ? "ok" : "");
   } catch (error) {
+    wizard.error = String(error?.message || error);
+    render();
     toastError(error);
   }
 }
@@ -790,9 +796,12 @@ async function trustWizardServer() {
       wizard.server.host_key_fingerprint = wizard.serverTest.fingerprint;
     }
     wizard.serverTrusted = true;
+    wizard.error = "";
     toast("Host key trusted", "ok");
     render();
   } catch (error) {
+    wizard.error = String(error?.message || error);
+    render();
     toastError(error);
   }
 }
@@ -1088,7 +1097,7 @@ function renderServers() {
   const cards = state.servers.length
     ? state.servers.map(renderServerCard).join("")
     : '<div class="empty-state"><h2>No servers yet</h2><p>Add a server to use it in a deployment, or create one directly inside the deployment wizard.</p><div class="empty-actions"><button class="btn btn-primary" data-action="add-server">Add server</button></div></div>';
-  return `${state.serverForm ? renderServerForm(state.serverForm) : ""}${state.serverTest ? renderServerTest() : ""}<div class="list">${cards}</div>`;
+  return `${state.serverForm ? renderServerForm(state.serverForm) : ""}${state.serverTestError ? `<div class="notice notice-error" style="margin-bottom:14px">${esc(state.serverTestError)}</div>` : ""}${state.serverTest ? renderServerTest() : ""}<div class="list">${cards}</div>`;
 }
 
 function renderServerCard(server) {
@@ -1109,8 +1118,12 @@ function renderServerCard(server) {
 
 function renderServerForm(existing) {
   const server = existing.id ? state.servers.find((item) => item.id === existing.id) : null;
-  const data = server || { name: "", host: "", port: 22, username: "", auth_type: "key_file", key_path: "", sudo: "" };
+  const data = server || {
+    name: "", host: "", port: 22, username: "", auth_type: existing.auth_type || "key_file",
+    key_path: existing.key_path || "", sudo: "",
+  };
   const auth = data.auth_type || "key_file";
+  const secretValue = existing.secret || "";
   return `
     <div class="panel" style="margin-bottom:18px">
       <div class="panel-head"><h2>${server ? "Edit server" : "Add server"}</h2><button class="btn btn-ghost btn-sm" data-action="close-server-form">Close</button></div>
@@ -1122,8 +1135,17 @@ function renderServerForm(existing) {
           <div class="field"><label>Username</label><input name="username" required value="${esc(data.username)}" /></div>
           <div class="field"><label>Port</label><input name="port" type="number" value="${esc(data.port)}" /></div>
           <div class="field"><label>Authentication</label><select name="auth_type">${Object.entries(AUTH_LABELS).map(([value, label]) => `<option value="${value}" ${auth === value ? "selected" : ""}>${label}</option>`).join("")}</select></div>
-          <div class="field"><label>Key file path</label><input name="key_path" value="${esc(data.key_path || "")}" /></div>
-          <div class="field full"><label>Secret ${server ? "(leave blank to keep)" : ""}</label><input name="secret" type="password" autocomplete="new-password" /></div>
+          <div class="field" id="server-key-field" ${auth === "key_file" ? "" : 'style="display:none"'}>
+            <label>Key file path</label>
+            <div class="input-row">
+              <input name="key_path" value="${esc(data.key_path || "")}" />
+              <button class="btn btn-secondary" type="button" data-action="browse-server-key">${icon("folder", 15)} Browse</button>
+            </div>
+          </div>
+          <div class="field full">
+            <label id="server-secret-label">${secretLabel(auth)} ${server ? "(leave blank to keep)" : ""}</label>
+            <input id="server-secret-input" name="secret" type="password" autocomplete="new-password" value="${esc(secretValue)}" placeholder="${auth === "key_file" ? "Only if the key is encrypted" : "Required"}" />
+          </div>
           <div class="field full"><label>sudo command</label><input name="sudo" value="${esc(data.sudo || "")}" /></div>
         </div>
         <div class="toolbar" style="margin-top:18px"><button class="btn btn-primary" type="submit">Save server</button></div>
@@ -1448,6 +1470,16 @@ async function handleAction(element) {
     case "wizard-check":
       state.wizard.checks[Number(element.dataset.index)].enabled = element.checked;
       return;
+    case "wizard-browse-key": {
+      if (!openDialog) return;
+      const selected = await openDialog({ multiple: false, directory: false, title: "Choose SSH private key" });
+      if (selected && !Array.isArray(selected)) {
+        state.wizard.server.key_path = selected;
+        const input = $("#w-server-key");
+        if (input) input.value = selected;
+      }
+      return;
+    }
     case "wizard-chip-add": {
       const kind = element.dataset.kind;
       const input = state.wizard[kind === "include" ? "includeInput" : "excludeInput"].trim();
@@ -1463,28 +1495,56 @@ async function handleAction(element) {
       await loadPreview();
       return;
     }
+    case "browse-server-key": {
+      if (!openDialog) return;
+      const selected = await openDialog({ multiple: false, directory: false, title: "Choose SSH private key" });
+      if (selected && !Array.isArray(selected)) {
+        const input = document.querySelector('form[data-form="server"] input[name="key_path"]');
+        if (input) input.value = selected;
+        if (state.serverForm) state.serverForm.key_path = selected;
+      }
+      return;
+    }
     case "test-server":
-      state.serverTest = { server: state.servers.find((server) => server.id === id), result: await invoke("test_server", { id }) };
-      render();
+      state.serverTestError = "";
+      try {
+        state.serverTest = { server: state.servers.find((server) => server.id === id), result: await invoke("test_server", { id }) };
+        render();
+      } catch (error) {
+        state.serverTest = null;
+        state.serverTestError = String(error?.message || error);
+        render();
+        toastError(error);
+      }
       return;
     case "trust-server":
-      await invoke("trust_host_key", { serverId: id, fingerprint: element.dataset.fingerprint });
-      state.serverTest = null;
-      await loadAll();
-      render();
-      toast("Host key trusted", "ok");
+      try {
+        await invoke("trust_host_key", { serverId: id, fingerprint: element.dataset.fingerprint });
+        state.serverTest = null;
+        state.serverTestError = "";
+        await loadAll();
+        render();
+        toast("Host key trusted", "ok");
+      } catch (error) {
+        state.serverTestError = String(error?.message || error);
+        render();
+        toastError(error);
+      }
       return;
     case "edit-server":
       state.serverForm = { id };
+      state.serverTestError = "";
       render();
       return;
     case "close-server-form":
       state.serverForm = null;
       state.serverTest = null;
+      state.serverTestError = "";
       render();
       return;
     case "close-server-test":
       state.serverTest = null;
+      state.serverTestError = "";
       render();
       return;
     case "delete-server": {
@@ -1718,6 +1778,17 @@ document.addEventListener("click", async (event) => {
 
 document.addEventListener("change", async (event) => {
   const element = event.target;
+  if (element.name === "auth_type" && element.closest('form[data-form="server"]')) {
+    const auth = element.value;
+    if (state.serverForm) state.serverForm.auth_type = auth;
+    const keyField = $("#server-key-field");
+    if (keyField) keyField.style.display = auth === "key_file" ? "" : "none";
+    const label = $("#server-secret-label");
+    if (label) label.textContent = `${secretLabel(auth)}${state.serverForm?.id ? " (leave blank to keep)" : ""}`;
+    const input = $("#server-secret-input");
+    if (input) input.placeholder = auth === "key_file" ? "Only if the key is encrypted" : "Required";
+    return;
+  }
   if (element.dataset.action === "watch-toggle") {
     await toggleWatch(deploymentById(element.dataset.id) || state.detail?.summary, element.checked);
     return;
@@ -1751,7 +1822,8 @@ document.addEventListener("change", async (event) => {
     if (field.startsWith("server.")) {
       state.wizard.serverTest = null;
       state.wizard.serverTrusted = false;
-      render();
+      const next = document.querySelector('[data-action="wizard-next"]');
+      if (next) next.disabled = true;
       return;
     }
     if (field === "protected" && state.wizard.protected) {
@@ -1763,6 +1835,9 @@ document.addEventListener("change", async (event) => {
 
 document.addEventListener("input", (event) => {
   const element = event.target;
+  if (state.serverForm && element.name === "secret" && element.closest('form[data-form="server"]')) {
+    state.serverForm.secret = element.value;
+  }
   const field = element.dataset.wfield;
   if (!field || !state.wizard) return;
   setPath(state.wizard, field, element.type === "checkbox" ? element.checked : element.value);
