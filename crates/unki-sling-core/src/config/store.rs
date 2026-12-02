@@ -82,7 +82,7 @@ impl Store {
         })
     }
 
-    pub fn save_server(&self, server: &Server) -> Result<()> {
+    pub fn save_server(&self, server: &Server) -> Result<Server> {
         let server = server.clone().prepared();
         self.db.with_conn(|conn| {
             conn.execute(
@@ -111,7 +111,8 @@ impl Store {
                 ],
             )?;
             Ok(())
-        })
+        })?;
+        Ok(server)
     }
 
     pub fn delete_server(&self, id: &str) -> Result<()> {
@@ -179,7 +180,7 @@ impl Store {
         })
     }
 
-    pub fn save_project(&self, project: &Project) -> Result<()> {
+    pub fn save_project(&self, project: &Project) -> Result<Project> {
         let project = project.clone().prepared();
         self.db.with_conn(|conn| {
             conn.execute(
@@ -203,7 +204,8 @@ impl Store {
                 ],
             )?;
             Ok(())
-        })
+        })?;
+        Ok(project)
     }
 
     pub fn delete_project(&self, id: &str) -> Result<()> {
@@ -264,7 +266,7 @@ impl Store {
         })
     }
 
-    pub fn save_target(&self, target: &Target) -> Result<()> {
+    pub fn save_target(&self, target: &Target) -> Result<Target> {
         let target = target.clone().prepared();
         self.db.with_conn(|conn| {
             conn.execute(
@@ -309,7 +311,8 @@ impl Store {
                 ],
             )?;
             Ok(())
-        })
+        })?;
+        Ok(target)
     }
 
     pub fn delete_target(&self, id: &str) -> Result<()> {
@@ -704,6 +707,36 @@ mod tests {
         assert_eq!(store.find_server("prod").unwrap().id, server.id);
         store.delete_server(&server.id).unwrap();
         assert!(store.get_server(&server.id).is_err());
+    }
+
+    #[test]
+    fn save_methods_return_generated_ids_and_update_in_place() {
+        let store = store();
+        let saved_server = store
+            .save_server(&Server::new("new", "example.org", "deploy"))
+            .unwrap();
+        let saved_project = store
+            .save_project(&Project::new("site", "/tmp/site"))
+            .unwrap();
+        let saved_target = store
+            .save_target(&Target::new(
+                &saved_project.id,
+                &saved_server.id,
+                "web",
+                "/srv/web",
+            ))
+            .unwrap();
+
+        assert!(!saved_server.id.is_empty());
+        assert!(!saved_project.id.is_empty());
+        assert!(!saved_target.id.is_empty());
+        assert_eq!(store.list_servers().unwrap().len(), 1);
+
+        let mut update = saved_server.clone();
+        update.name = "renamed".into();
+        let updated = store.save_server(&update).unwrap();
+        assert_eq!(updated.id, saved_server.id);
+        assert_eq!(store.list_servers().unwrap().len(), 1);
     }
 
     #[test]

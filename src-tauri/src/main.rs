@@ -263,8 +263,7 @@ fn save_server(
             server.auth_type.label()
         ));
     }
-    state.store.save_server(&server).map_err(err)?;
-    state.store.get_server(&server.id).map_err(err)
+    state.store.save_server(&server).map_err(err)
 }
 
 #[tauri::command]
@@ -327,8 +326,7 @@ fn save_project(state: State<'_, AppState>, project: Project) -> Result<Project,
     if project.local_path.trim().is_empty() {
         return Err("local path is required".into());
     }
-    state.store.save_project(&project).map_err(err)?;
-    state.store.get_project(&project.id).map_err(err)
+    state.store.save_project(&project).map_err(err)
 }
 
 #[tauri::command]
@@ -357,8 +355,7 @@ fn save_target(state: State<'_, AppState>, target: Target) -> Result<Target, Str
     if target.watch && target.protected {
         return Err("protected targets cannot be watched; deploy them manually".into());
     }
-    state.store.save_target(&target).map_err(err)?;
-    let saved = state.store.get_target(&target.id).map_err(err)?;
+    let saved = state.store.save_target(&target).map_err(err)?;
     if saved.watch {
         let project = state.store.get_project(&saved.project_id).map_err(err)?;
         if let Err(error) = state.watch.enable(&saved, &project) {

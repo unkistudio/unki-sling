@@ -391,10 +391,10 @@ function serverForm(existing) {
                 .join("")}
             </select>
           </label>
-          <label class="field"><span>Key file path</span><input name="key_path" value="${esc(server.key_path || "")}" placeholder="C:\\Users\\you\\.ssh\\id_ed25519" /></label>
+          <label class="field" id="server-key-path-field" style="${server.auth_type === "key_file" ? "" : "display:none"}"><span>Key file path</span><input name="key_path" value="${esc(server.key_path || "")}" placeholder="C:\\Users\\you\\.ssh\\id_ed25519" /></label>
           <label class="field full">
-            <span>${requiresSecret ? "Password or private key" : "Key passphrase (optional)"}</span>
-            <input name="secret" type="password" autocomplete="new-password" placeholder="${server.secret_ref ? "Leave blank to keep the stored secret" : requiresSecret ? "Required" : "Only if the key is encrypted"}" />
+            <span id="server-secret-label">${requiresSecret ? "Password or private key" : "Key passphrase (optional)"}</span>
+            <input id="server-secret-input" name="secret" type="password" autocomplete="new-password" placeholder="${server.secret_ref ? "Leave blank to keep the stored secret" : requiresSecret ? "Required" : "Only if the key is encrypted"}" />
           </label>
           <label class="field full"><span>sudo command (optional)</span><input name="sudo" value="${esc(server.sudo || "")}" placeholder="sudo" /></label>
         </div>
@@ -1199,6 +1199,15 @@ async function setupEvents() {
 
 document.addEventListener("change", async (event) => {
   const element = event.target;
+  if (element.name === "auth_type" && element.closest('form[data-form="server"]')) {
+    const needsSecret = element.value === "password" || element.value === "key_text";
+    const label = $("#server-secret-label");
+    if (label) label.textContent = needsSecret ? "Password or private key" : "Key passphrase (optional)";
+    const input = $("#server-secret-input");
+    if (input) input.placeholder = needsSecret ? "Required" : "Only if the key is encrypted";
+    const keyField = $("#server-key-path-field");
+    if (keyField) keyField.style.display = element.value === "key_file" ? "" : "none";
+  }
   if (element.id === "deploy-target") {
     state.selectedTargetId = element.value;
     state.plan = null;
