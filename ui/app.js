@@ -704,6 +704,7 @@ function renderSettings() {
       <p class="mono muted">Config: ${esc(paths.config_dir || "")}</p>
       <p class="mono muted">Database: ${esc(paths.database || "")}</p>
       <p class="mono muted">Logs: ${esc(paths.logs_dir || "")}</p>
+      <p class="muted">Automatic updates are not available in v0.1.</p>
       <div class="form-actions">
         <button class="ghost" data-action="open-logs">Open logs folder</button>
         <button class="danger" data-action="quit">Quit Unki Sling</button>

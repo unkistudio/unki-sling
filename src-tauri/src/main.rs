@@ -392,6 +392,7 @@ async fn plan_deploy(
 
 #[tauri::command]
 async fn start_deploy(
+    app: AppHandle,
     state: State<'_, AppState>,
     target_id: String,
     mode: String,
@@ -415,6 +416,14 @@ async fn start_deploy(
             .await
         {
             eprintln!("deploy run failed: {error}");
+            let _ = app.emit(
+                "deploy:state",
+                serde_json::json!({
+                    "run_id": task_id,
+                    "status": "failed",
+                    "summary": { "message": error.to_string() },
+                }),
+            );
         }
     });
     Ok(run_id)
@@ -422,6 +431,7 @@ async fn start_deploy(
 
 #[tauri::command]
 async fn deploy_revision(
+    app: AppHandle,
     state: State<'_, AppState>,
     target_id: String,
     sha: String,
@@ -443,6 +453,14 @@ async fn deploy_revision(
             .await
         {
             eprintln!("revision deploy failed: {error}");
+            let _ = app.emit(
+                "deploy:state",
+                serde_json::json!({
+                    "run_id": task_id,
+                    "status": "failed",
+                    "summary": { "message": error.to_string() },
+                }),
+            );
         }
     });
     Ok(run_id)
@@ -708,6 +726,19 @@ fn main() {
                 if watching {
                     api.prevent_close();
                     let _ = window.hide();
+                } else {
+                    api.prevent_close();
+                    let app = window.app_handle().clone();
+                    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+                    app.dialog()
+                        .message("Quit Unki Sling?")
+                        .title("Unki Sling")
+                        .buttons(MessageDialogButtons::YesNo)
+                        .show(move |answer| {
+                            if answer {
+                                app.exit(0);
+                            }
+                        });
                 }
             }
         })

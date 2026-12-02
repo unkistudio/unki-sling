@@ -220,6 +220,23 @@ impl Pipeline {
 
         validate_remote_root(&target.remote_path)?;
 
+        let settings = self.store.load_settings()?;
+        let limit = settings.max_concurrent_runs.max(1) as usize;
+        let mut same_server = 0usize;
+        for (_, active_target) in self.jobs.active_runs() {
+            if let Ok(active) = self.store.get_target(&active_target)
+                && active.server_id == server.id
+            {
+                same_server += 1;
+            }
+        }
+        if same_server >= limit {
+            return Err(Error::InvalidInput(format!(
+                "server {} already has {same_server} active run(s); concurrency limit is {limit}",
+                server.name
+            )));
+        }
+
         if target.protected && options.mode == RunMode::Apply && !options.allow_protected {
             return Err(Error::InvalidInput(format!(
                 "target {} is protected; confirm the deploy in the app or pass --yes-protected",
