@@ -56,3 +56,11 @@ semantic versioning.
   store and lost secrets on restart.
 - The server form updates its secret label, placeholder and key-path visibility
   when password or pasted-key authentication is selected.
+- History and Edit open immediately with a loading state; the expensive file
+  preview now runs only for the Changes tab and is cached until refreshed.
+- Confirmation prompts use the app's own dialog, and toasts are centred at the
+  bottom in a dark surface.
+- The permissions warning links directly to the owner/group fields.
+- Large change lists collapse to twelve rows with a show-all control.
+- Wizard chips keep the Advanced section open, and completed steps can be
+  clicked to go back.

@@ -35,8 +35,14 @@ const state = {
   detail: null,
   detailTab: "changes",
   detailPlan: null,
+  detailPlanLoading: false,
+  detailPlanFor: null,
   detailRuns: [],
   detailRevisions: [],
+  historyLoading: false,
+  historyFor: null,
+  detailLoading: false,
+  detailError: "",
   detailRun: null,
   planExpanded: false,
   logs: [],
@@ -102,6 +108,50 @@ function toast(message, kind = "") {
   element.className = `toast show ${kind}`;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => element.classList.remove("show"), 4600);
+}
+
+function askConfirm({
+  title,
+  message,
+  confirmLabel = "Continue",
+  cancelLabel = "Cancel",
+  danger = false,
+}) {
+  return new Promise((resolve) => {
+    const root = $("#dialog-root");
+    root.innerHTML = `
+      <div class="dialog-backdrop">
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+          <h2 id="dialog-title">${esc(title)}</h2>
+          <p>${esc(message)}</p>
+          <div class="dialog-actions">
+            <button class="btn btn-secondary" type="button" data-dialog="cancel">${esc(cancelLabel)}</button>
+            <button class="btn ${danger ? "btn-danger" : "btn-primary"}" type="button" data-dialog="confirm">${esc(confirmLabel)}</button>
+          </div>
+        </div>
+      </div>`;
+    const finish = (value) => {
+      root.innerHTML = "";
+      document.removeEventListener("keydown", onKey, true);
+      resolve(value);
+    };
+    const onKey = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        finish(false);
+      }
+    };
+    root.querySelector('[data-dialog="cancel"]').addEventListener("click", () => finish(false));
+    root.querySelector('[data-dialog="confirm"]').addEventListener("click", () => finish(true));
+    root.querySelector(".dialog-backdrop").addEventListener("click", (event) => {
+      if (event.target.classList.contains("dialog-backdrop")) finish(false);
+    });
+    document.addEventListener("keydown", onKey, true);
+    requestAnimationFrame(() => {
+      const target = root.querySelector(danger ? '[data-dialog="cancel"]' : '[data-dialog="confirm"]');
+      target?.focus();
+    });
+  });
 }
 
 function toastError(error) {
@@ -595,7 +645,7 @@ function wizardFolderStep(wizard) {
           <label>Only deploy these folders (optional)</label>
           <div class="chips">${wizard.include.map((entry, index) => `<span class="chip">${esc(entry)}<button type="button" data-action="wizard-chip-remove" data-kind="include" data-index="${index}">×</button></span>`).join("")}</div>
           <div class="chip-input" style="margin-top:8px">
-            <input data-wfield="includeInput" value="${esc(wizard.includeInput)}" placeholder="assets" />
+            <input data-wfield="includeInput" value="${esc(wizard.includeInput)}" placeholder="src" />
             <button class="btn btn-secondary" type="button" data-action="wizard-chip-add" data-kind="include">Add</button>
           </div>
           <span class="hint">Leave empty to deploy the whole folder.</span>
@@ -873,8 +923,13 @@ async function finishWizard() {
         watch: wizard.startWatching && !wizard.protected,
       },
     };
-    if (wizard.protected && wizard.deployNow && !confirm(`Deploy to ${wizard.remotePath} now? This target is marked protected.`)) {
-      wizard.deployNow = false;
+    if (wizard.protected && wizard.deployNow) {
+      const proceed = await askConfirm({
+        title: "Deploy protected deployment?",
+        message: `Deploy to ${wizard.remotePath} now? This deployment is marked protected.`,
+        confirmLabel: "Deploy",
+      });
+      if (!proceed) wizard.deployNow = false;
     }
     const summary = await invoke("save_deployment", { request });
     state.wizard = null;
@@ -899,23 +954,97 @@ async function finishWizard() {
 /* ---------------------------------------------------------------- detail */
 
 async function loadDeployment(id) {
-  state.detail = await invoke("get_deployment", { id });
-  state.detailPlan = await invoke("preview_deployment", { id }).catch(() => null);
-  state.detailRuns = await invoke("list_runs", { targetId: id, page: 0 }).catch(() => []);
-  state.detailRevisions = await invoke("list_revisions", { targetId: id }).catch(() => []);
+  const same = state.detail?.summary.id === id;
+  if (!same) {
+    state.detail = null;
+    state.detailLoading = true;
+    state.detailError = "";
+    state.detailPlan = null;
+    state.detailPlanLoading = false;
+    state.detailPlanFor = null;
+    state.detailRuns = [];
+    state.detailRevisions = [];
+    state.historyLoading = false;
+    state.historyFor = null;
+    render();
+  }
+  try {
+    state.detail = await invoke("get_deployment", { id });
+  } catch (error) {
+    state.detailLoading = false;
+    state.detailError = String(error?.message || error);
+    render();
+    throw error;
+  }
+  state.detailLoading = false;
+  render();
+  if (state.detailTab === "changes") loadPlan(id);
+  if (state.detailTab === "history") loadDetailHistory(id);
+}
+
+async function loadPlan(id, force = false) {
+  if (!force && state.detailPlanFor === id) return;
+  if (state.detailPlanLoading) return;
+  if (force) state.detailPlanFor = null;
+  state.detailPlanLoading = true;
+  render();
+  try {
+    const plan = await invoke("preview_deployment", { id });
+    if (state.route.name === "deployment" && state.route.id === id) {
+      state.detailPlan = plan;
+      state.detailPlanFor = id;
+    }
+  } catch {
+    if (state.route.name === "deployment" && state.route.id === id) {
+      state.detailPlan = null;
+      state.detailPlanFor = null;
+    }
+  } finally {
+    state.detailPlanLoading = false;
+    render();
+  }
+}
+
+async function loadDetailHistory(id, force = false) {
+  if (!force && state.historyFor === id) return;
+  if (state.historyLoading) return;
+  if (force) state.historyFor = null;
+  state.historyLoading = true;
+  render();
+  try {
+    const [runs, revisions] = await Promise.all([
+      invoke("list_runs", { targetId: id, page: 0 }).catch(() => []),
+      invoke("list_revisions", { targetId: id }).catch(() => []),
+    ]);
+    if (state.route.name === "deployment" && state.route.id === id) {
+      state.detailRuns = runs;
+      state.detailRevisions = revisions;
+      state.historyFor = id;
+    }
+  } finally {
+    state.historyLoading = false;
+    render();
+  }
 }
 
 async function refreshDetail() {
   if (!state.detail) return;
   const id = state.detail.summary.id;
   state.detail = await invoke("get_deployment", { id });
-  state.detailPlan = await invoke("preview_deployment", { id }).catch(() => state.detailPlan);
-  state.detailRuns = await invoke("list_runs", { targetId: id, page: 0 }).catch(() => []);
+  state.detailPlanFor = null;
+  state.historyFor = null;
+  render();
+  if (state.detailTab === "changes") loadPlan(id);
+  if (state.detailTab === "history") loadDetailHistory(id);
 }
 
 function renderDeployment() {
   const detail = state.detail;
-  if (!detail) return '<div class="empty-state"><h2>Loading deployment…</h2></div>';
+  if (!detail) {
+    return state.detailError
+      ? `<div class="empty-state"><h2>Could not open deployment</h2><p>${esc(state.detailError)}</p><div class="empty-actions"><button class="btn btn-secondary" data-nav="deployments">Back to deployments</button></div></div>`
+      : '<div class="loading-state"><span class="spinner"></span> Loading deployment…</div>';
+  }
   const summary = detail.summary;
   const watching = isWatching(summary);
   return `
@@ -953,6 +1082,7 @@ function renderDeployment() {
 
 function renderChangesTab() {
   const plan = state.detailPlan;
+  const loading = state.detailPlanLoading;
   return `
     <div class="stat-row">
       <div class="stat"><div class="stat-value">${plan ? plan.added.length : "—"}</div><div class="stat-label">Added</div></div>
@@ -963,9 +1093,9 @@ function renderChangesTab() {
     <div class="detail-grid">
       <div>
         <div class="panel">
-          <div class="panel-head"><h2>What will change</h2><button class="btn btn-ghost btn-sm" data-action="refresh-plan">${icon("refresh", 14)} Refresh</button></div>
-          ${planTable(plan)}
-          ${plan?.warnings?.length ? `<div class="notice notice-warn" style="margin-top:14px">${plan.warnings.map(esc).join("<br/>")}</div>` : ""}
+          <div class="panel-head"><h2>What will change</h2><button class="btn btn-ghost btn-sm" data-action="refresh-plan" ${loading ? "disabled" : ""}>${icon("refresh", 14)} Refresh</button></div>
+          ${loading ? '<div class="loading-inline"><span class="spinner"></span> Checking what will change…</div>' : planTable(plan)}
+          ${!loading && plan?.warnings?.length ? renderPlanWarnings(plan.warnings) : ""}
         </div>
         <div class="panel">
           <div class="panel-head"><h2>Run log</h2><span class="mono muted">${state.runId ? esc(state.runId.slice(0, 8)) : "no run"}</span></div>
@@ -1002,8 +1132,16 @@ function renderChangesTab() {
     </div>`;
 }
 
-function planTable(plan) {
-  if (!plan) return '<div class="notice">Preview unavailable. Check the connection and try again.</div>';
+function renderPlanWarnings(warnings) {
+  return `<div class="notice notice-warn" style="margin-top:14px">${warnings
+    .map((warning) => {
+      const needsOwner = /owner or group/i.test(warning);
+      return `<div class="warning-row"><span>${esc(warning)}</span>${needsOwner ? '<button class="btn btn-secondary btn-sm" data-action="fix-permissions">Add owner / group</button>' : ""}</div>`;
+    })
+    .join("")}</div>`;
+}
+
+function planTable(plan) {  if (!plan) return '<div class="notice">Preview unavailable. Check the connection and try again.</div>';
   const rows = [
     ...plan.added.map((file) => ["+", "added", file.rel_path, file.size]),
     ...plan.changed.map((file) => ["~", "changed", file.rel_path, file.size]),
@@ -1028,6 +1166,9 @@ function planTable(plan) {
 }
 
 function renderHistoryTab() {
+  if (state.historyLoading) {
+    return '<div class="loading-inline"><span class="spinner"></span> Loading runs and revisions…</div>';
+  }
   const runs = state.detailRuns.length
     ? `<div class="table-wrap"><table>
         <thead><tr><th>Started</th><th>Kind</th><th>Status</th><th>Added</th><th>Changed</th><th>Deleted</th></tr></thead>
@@ -1242,7 +1383,12 @@ async function startDeployment(id, mode, allowProtected = false) {
   const deployment = deploymentById(id) || state.detail?.summary;
   if (!deployment) return;
   if (mode === "apply" && deployment.protected && !allowProtected) {
-    if (!confirm(`${deployment.name} is protected. Deploy to ${deployment.remote_path}?`)) return;
+    const proceed = await askConfirm({
+      title: "Deploy protected deployment?",
+      message: `${deployment.name} is marked protected. Deploy to ${deployment.remote_path}?`,
+      confirmLabel: "Deploy",
+    });
+    if (!proceed) return;
     allowProtected = true;
   }
   state.logs = [];
@@ -1288,7 +1434,12 @@ async function toggleWatch(deployment, enabled) {
       }
       const changes = plan ? plan.added.length + plan.changed.length + plan.deleted.length : 0;
       const deployNow = changes > 0
-        ? confirm(`${changes} pending change(s) will be deployed when watching starts. Deploy them now?`)
+        ? await askConfirm({
+            title: "Deploy pending changes?",
+            message: `${changes} pending change(s) will be deployed when watching starts. Deploy them now?`,
+            confirmLabel: "Deploy and watch",
+            cancelLabel: "Just watch",
+          })
         : false;
       await invoke("set_watch", { targetId: deployment.id, enabled: true });
       toast("Watching for changes", "ok");
@@ -1358,17 +1509,34 @@ async function handleAction(element) {
     case "verify":
       await verifyDeployment(id);
       return;
-    case "detail-tab":
-      state.detailTab = element.dataset.tab;
+    case "detail-tab": {
+      const tab = element.dataset.tab;
+      state.detailTab = tab;
       render();
+      const id = state.detail?.summary.id;
+      if (id && tab === "changes") loadPlan(id);
+      if (id && tab === "history") loadDetailHistory(id);
       return;
-    case "refresh-plan":
-      await refreshDetail();
-      render();
+    }
+    case "refresh-plan": {
+      const id = state.detail?.summary.id;
+      if (id) await loadPlan(id, true);
       return;
+    }
     case "toggle-plan":
       state.planExpanded = !state.planExpanded;
       render();
+      return;
+    case "fix-permissions":
+      state.detailTab = "settings";
+      render();
+      requestAnimationFrame(() => {
+        const input = document.querySelector('form[data-form="deployment-settings"] input[name="owner"]');
+        if (input) {
+          input.scrollIntoView({ block: "center", behavior: "smooth" });
+          input.focus();
+        }
+      });
       return;
     case "open-activity":
       await navigate({ name: "activity" });
@@ -1376,7 +1544,13 @@ async function handleAction(element) {
     case "delete-deployment": {
       const summary = state.detail?.summary;
       if (!summary) return;
-      if (!confirm(`Delete deployment ${summary.name}? Server files are left alone.`)) return;
+      const proceed = await askConfirm({
+        title: "Delete deployment?",
+        message: `Delete ${summary.name}? Server files are left alone.`,
+        confirmLabel: "Delete deployment",
+        danger: true,
+      });
+      if (!proceed) return;
       await invoke("delete_deployment", { id: summary.id });
       state.detail = null;
       await loadAll();
@@ -1394,7 +1568,14 @@ async function handleAction(element) {
       const sha = $("#revision-select")?.value;
       const summary = state.detail?.summary;
       if (!sha || !summary) return;
-      if (summary.protected && !confirm(`${summary.name} is protected. Deploy revision ${sha.slice(0, 8)}?`)) return;
+      if (summary.protected) {
+        const proceed = await askConfirm({
+          title: "Deploy protected revision?",
+          message: `${summary.name} is protected. Deploy revision ${sha.slice(0, 8)}?`,
+          confirmLabel: "Deploy revision",
+        });
+        if (!proceed) return;
+      }
       state.logs = [];
       state.running = true;
       state.runStatus = "running";
@@ -1445,12 +1626,19 @@ async function handleAction(element) {
     case "quit":
       await invoke("quit_app");
       return;
-    case "wizard-cancel":
-      if (confirm("Discard this deployment setup?")) {
+    case "wizard-cancel": {
+      const proceed = await askConfirm({
+        title: "Discard deployment setup?",
+        message: "The server, folder and destination details entered so far will be lost.",
+        confirmLabel: "Discard setup",
+        danger: true,
+      });
+      if (proceed) {
         state.wizard = null;
         await navigate({ name: "deployments" });
       }
       return;
+    }
     case "wizard-server-mode":
       state.wizard.serverMode = element.dataset.mode;
       state.wizard.serverTest = null;
@@ -1582,7 +1770,13 @@ async function handleAction(element) {
       return;
     case "delete-server": {
       const server = state.servers.find((item) => item.id === id);
-      if (!confirm(`Delete server ${server?.name}?`)) return;
+      const proceed = await askConfirm({
+        title: "Delete server?",
+        message: `Delete ${server?.name}? Deployments using it must be removed first.`,
+        confirmLabel: "Delete server",
+        danger: true,
+      });
+      if (!proceed) return;
       await invoke("delete_server", { id });
       await loadAll();
       render();
@@ -1787,6 +1981,16 @@ async function setupEvents() {
   });
   await listen("hostkey:prompt", (event) => {
     toast(`Host key ${event.payload?.fingerprint || ""} needs confirmation`, "error");
+  });
+  await listen("app:confirm-quit", async () => {
+    const proceed = await askConfirm({
+      title: "Quit Unki Sling?",
+      message: "Watching is off. Quit the app?",
+      confirmLabel: "Quit",
+      cancelLabel: "Stay",
+      danger: true,
+    });
+    if (proceed) await invoke("quit_app");
   });
 }
 

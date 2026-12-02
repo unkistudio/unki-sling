@@ -969,17 +969,7 @@ fn main() {
                     let _ = window.hide();
                 } else {
                     api.prevent_close();
-                    let app = window.app_handle().clone();
-                    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
-                    app.dialog()
-                        .message("Quit Unki Sling?")
-                        .title("Unki Sling")
-                        .buttons(MessageDialogButtons::YesNo)
-                        .show(move |answer| {
-                            if answer {
-                                app.exit(0);
-                            }
-                        });
+                    let _ = window.app_handle().emit("app:confirm-quit", ());
                 }
             }
         })
