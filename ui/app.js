@@ -1692,9 +1692,6 @@ async function handleAction(element) {
       state.wizard.permission = element.dataset.value;
       render();
       return;
-    case "wizard-check":
-      state.wizard.checks[Number(element.dataset.index)].enabled = element.checked;
-      return;
     case "wizard-browse-key": {
       if (!openDialog) return;
       const selected = await openDialog({ multiple: false, directory: false, title: "Choose SSH private key" });
@@ -2032,6 +2029,10 @@ document.addEventListener("change", async (event) => {
   }
   if (element.dataset.action === "watch-toggle") {
     await toggleWatch(deploymentById(element.dataset.id) || state.detail?.summary, element.checked);
+    return;
+  }
+  if (element.dataset.action === "wizard-check" && state.wizard) {
+    state.wizard.checks[Number(element.dataset.index)].enabled = element.checked;
     return;
   }
   if (element.id === "activity-filter") {
