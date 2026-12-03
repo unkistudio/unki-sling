@@ -548,9 +548,9 @@ function wizardServerStep(wizard) {
     <div class="wizard-panel">
       <h2>Where should this go?</h2>
       <p>Choose a server you already use, or connect a new one.</p>
-      <div class="toolbar" style="margin-top:22px">
-        <button class="btn ${existing ? "btn-secondary" : "btn-ghost"}" data-action="wizard-server-mode" data-mode="existing" ${state.servers.length ? "" : "disabled"}>Use existing</button>
-        <button class="btn ${existing ? "btn-ghost" : "btn-secondary"}" data-action="wizard-server-mode" data-mode="new">Add a server</button>
+      <div class="tabs tabs-form" role="tablist" aria-label="How to pick a server">
+        <button class="tab ${existing ? "active" : ""}" role="tab" aria-selected="${existing}" data-action="wizard-server-mode" data-mode="existing" ${state.servers.length ? "" : "disabled"}>Use existing</button>
+        <button class="tab ${existing ? "" : "active"}" role="tab" aria-selected="${!existing}" data-action="wizard-server-mode" data-mode="new">Add a server</button>
       </div>
       <div class="wizard-fields">
         ${existing ? wizardExistingServer(wizard) : wizardNewServer(wizard)}
