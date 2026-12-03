@@ -1,6 +1,19 @@
 # Quickstart
 
-## Install dependencies
+## Install
+
+Download the latest installers from
+[GitHub Releases](https://github.com/unkistudio/unki-sling/releases/latest):
+
+- **Windows:** `Unki.Sling_<version>_x64-setup.exe` (recommended) or
+  `Unki.Sling_<version>_x64_en-US.msi`.
+- **Linux:** `.deb`, `.rpm` or `.AppImage`.
+
+The Windows installers are unsigned, so SmartScreen may show "Unknown publisher";
+choose **More info → Run anyway**. For the AppImage, run
+`chmod +x Unki.Sling_*.AppImage` first.
+
+## Build dependencies
 
 ### Windows
 
