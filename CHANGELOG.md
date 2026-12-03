@@ -8,7 +8,7 @@ semantic versioning.
 
 ### Added
 
-- Edition-2024 Rust workspace with a core library and `unki-sling` CLI.
+- Edition-2024 Rust workspace with a core library and Tauri desktop app.
 - SQLite storage with `user_version` migrations for servers, projects, targets,
   manifests, runs and settings.
 - OS keychain secret storage with an age-encrypted vault fallback and log
@@ -26,8 +26,6 @@ semantic versioning.
 - Tauri v2 desktop shell with servers, projects, targets, deploy, history and
   settings views, tray icon, single instance and autostart.
 - Filesystem watcher with 500 ms debounce, per-target queueing and watch events.
-- CLI commands for servers, projects, targets, deploy, verify, runs, revisions,
-  settings and watch.
 - Unit tests across planning, staging, manifest diffing, path validation, shell
   quoting, redaction, revisions and job bookkeeping.
 - Quickstart and security documentation, MIT licence.

@@ -6598,19 +6598,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "unki-sling-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "serde_json",
- "tokio",
- "tokio-util",
- "unki-sling-core",
- "uuid",
-]
-
-[[package]]
 name = "unki-sling-core"
 version = "0.1.0"
 dependencies = [

@@ -227,7 +227,7 @@ pub async fn check_drift(
             .collect::<Vec<_>>()
             .join(", ");
         return Err(Error::Drift(format!(
-            "{} file(s) changed on the server since the last deploy ({}); use --force to overwrite",
+            "{} file(s) changed on the server since the last deploy ({}); review them before deploying again",
             outcome.drifted.len(),
             sample
         )));

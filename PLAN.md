@@ -1,7 +1,7 @@
 # Unki Sling — UX Refactor Plan
 
 > This document supersedes the previous `PLAN.md`. The deploy engine, SSH
-> transport, SQLite layer, CLI and Tauri shell already exist and pass their
+> transport, SQLite layer and Tauri shell already exist and pass their
 > tests. This plan is about making the product understandable and pleasant for
 > a regular user, not rebuilding the engine. Keep the existing security and
 > deploy semantics intact.
@@ -341,7 +341,7 @@ Do not rename the existing tables or columns. A target is a deployment.
 
 ### 8.3 Tauri commands
 
-Keep the existing commands for the CLI and compatibility. Add:
+Keep the existing commands for compatibility. Add:
 
 ```
 list_deployments() -> DeploymentSummary[]
@@ -408,7 +408,6 @@ This directly answers the most confusing part of the current UI.
 - If a project has custom include/exclude rules, preserve them and show them in
   Advanced, not in the main flow.
 - Existing watch flags resume on start.
-- The CLI keeps its current commands; it does not need the wizard.
 - The old Projects/Targets views are removed from the UI, not the database.
 - New columns are avoided unless necessary; derive summaries with joins.
 - A database with no rows shows the first-run state, not an empty table.
@@ -507,7 +506,6 @@ This directly answers the most confusing part of the current UI.
 - Host keys pinned; no ignore option.
 - Secrets only in the OS keychain or age vault; never in SQLite, logs, DOM or
   IPC responses.
-- Passwords never on a command line.
 - Validate and quote every remote path.
 - Prune only manifest-tracked files.
 - CSP and Tauri capabilities unchanged.
@@ -520,13 +518,13 @@ This directly answers the most confusing part of the current UI.
 - macOS packaging.
 - Auto-update.
 - A built-in editor, terminal or file browser.
-- Rebuilding the deploy engine or CLI.
+- Rebuilding the deploy engine.
 - New SSH features beyond what exists.
 
 ## 15. Current baseline
 
 - Rust 1.100.1, edition 2024, Tauri 2.13.
-- Core engine, CLI, watcher, drift guard, revisions, health checks, snapshots.
+- Core engine, watcher, drift guard, revisions, health checks, snapshots.
 - 75 core tests passing; clippy and fmt clean.
 - SQLite schema: servers, projects, targets, manifests, runs, settings.
 - Real OS keyring enabled per platform; in-memory mock removed.

@@ -397,7 +397,7 @@ function renderHero() {
           <div class="mock-bar"></div><div class="mock-bar short"></div><div class="mock-bar tiny"></div>
         </div>
         <div class="mock-log">
-          <div class="muted-line">$ unki-sling deploy</div>
+          <div class="muted-line">deploy: Website → prod</div>
           <div>plan: 4 changed, 1 added</div>
           <div class="ok-line">check passed: PHP syntax</div>
           <div class="ok-line">apply completed in 1.0s</div>

@@ -2,13 +2,13 @@
 
 Deploy local project files to remote POSIX servers over SSH.
 
-Unki Sling is a single-user desktop application and CLI. It plans a deployment
+Unki Sling is a single-user desktop application. It plans a deployment
 from a local directory (git-aware or plain files), stages it with your newline
 policy, streams a tar.gz over SSH, lints the staged tree, applies it atomically
 per file, prunes files it previously deployed, and records a manifest so drift
 can be detected later.
 
-- Native desktop window (Tauri v2) and a `unki-sling` CLI.
+- Native desktop window (Tauri v2).
 - No Node, no bundler, no local web server.
 - Secrets in the OS keychain, with an age-encrypted vault fallback.
 - Mandatory SSH host-key pinning.
@@ -27,12 +27,10 @@ can be detected later.
 ## Build
 
 ```sh
-cargo build --release -p unki-sling-cli
 cargo build --release -p unki-sling-app
 ```
 
-The binaries are `target/release/unki-sling` and
-`target/release/unki-sling-app`.
+The binary is `target/release/unki-sling-app`.
 
 To produce an installer, install Tauri CLI and run:
 
@@ -60,34 +58,14 @@ After setup, each deployment card has **Deploy**, **History**, **Edit** and an
 The desktop app keeps running in the tray while watching. Use the tray menu to
 show the window, pause watching or quit.
 
+Secrets are stored in the OS keychain. If the keychain is unavailable, the app
+falls back to the age vault and reads `UNKI_SLING_VAULT_PASSPHRASE` at startup.
+
 ## Design
 
 The desktop interface follows [DESIGN.md](DESIGN.md): a white canvas, a single
 cobalt primary, thin hairlines, 6 px buttons and Inter with tight display
 tracking. Code and logs are the only dark surfaces.
-
-## CLI
-
-```sh
-unki-sling server add --name prod --host example.org --user deploy \
-  --auth key_file --key-path ~/.ssh/id_ed25519
-unki-sling server test prod
-unki-sling server trust prod SHA256:...
-unki-sling project add --name site --path ~/code/site --mode auto --newline lf
-unki-sling target add --name web --project site --server prod \
-  --remote /var/www/site --check php --apply-permissions \
-  --owner www-data --group www-data --dir-mode 755 --file-mode 644
-unki-sling deploy web --dry-run
-unki-sling deploy web
-unki-sling verify web
-unki-sling revisions web
-unki-sling deploy web --ref <sha>
-unki-sling watch web
-```
-
-Secrets are read from stdin (`--secret-stdin`, `--passphrase-stdin`), never from
-a command-line value. For the age vault fallback, set
-`UNKI_SLING_VAULT_PASSPHRASE` before starting the CLI or app.
 
 ## How a deploy works
 
@@ -110,7 +88,6 @@ rollback is attempted.
 
 ```
 crates/unki-sling-core   engine: config, secrets, SSH, source, deploy, watch
-crates/unki-sling-cli    clap binary
 src-tauri                desktop shell and commands
 ui                       static HTML, CSS and vanilla JS
 docs                     quickstart and security notes

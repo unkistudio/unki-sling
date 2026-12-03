@@ -30,7 +30,6 @@ required.
 ## Build
 
 ```sh
-cargo build --release -p unki-sling-cli
 cargo build --release -p unki-sling-app
 ```
 
@@ -46,8 +45,7 @@ On Windows this produces an MSI and an NSIS installer under
 
 ## Configure a deployment
 
-The desktop app and CLI share the same SQLite database in the platform config
-directory:
+The desktop app stores its SQLite database in the platform config directory:
 
 - Windows: `%APPDATA%\UnkiSling\unki-sling.db`
 - Linux: `~/.config/unki-sling/unki-sling.db`
@@ -72,47 +70,15 @@ directory:
 The separate Projects and Targets pages are gone; a deployment is the single
 user-facing object.
 
-### CLI
-
-```sh
-export UNKI_SLING_CONFIG_DIR="$HOME/.config/unki-sling"
-export UNKI_SLING_DATA_DIR="$HOME/.local/share/unki-sling"
-
-unki-sling server add --name prod --host example.org --user deploy \
-  --auth key_file --key-path ~/.ssh/id_ed25519
-
-unki-sling server test prod
-unki-sling server trust prod SHA256:replace-with-the-observed-fingerprint
-
-unki-sling project add --name site --path ~/code/site \
-  --mode auto --newline lf --exclude '*.log' --exclude node_modules
-
-unki-sling target add --name web --project site --server prod \
-  --remote /var/www/site --check php --post 'php artisan cache:clear'
-```
-
-Password or pasted-key authentication reads the secret from stdin:
-
-```sh
-printf '%s' "$PASSWORD" | unki-sling server add --name prod --host example.org \
-  --user deploy --auth password --secret-stdin
-```
-
 ## Deploy and verify
 
-```sh
-unki-sling deploy web --dry-run     # plan only
-unki-sling deploy web               # apply
-unki-sling verify web               # compare server with manifest
-unki-sling runs --target web        # recent runs
-unki-sling revisions web            # recent git revisions
-unki-sling deploy web --ref <sha>   # deploy without touching the worktree
-unki-sling watch web                # redeploy on save
-```
+Use **Deploy** on a deployment card or detail page to apply the current files.
+**Check server** compares the remote tree with the stored manifest. **History**
+lists past runs, opens their logs, and can deploy a previous git revision.
 
 A run aborts before touching the remote path if a lint check fails. A run aborts
-if a file changed on the server since the manifest was recorded; use `--force`
-only after inspecting the difference.
+if a file changed on the server since the manifest was recorded; review the
+difference and confirm before forcing it.
 
 ## Permissions
 
@@ -137,8 +103,8 @@ sidebar or tray. The desktop app keeps watching when the window is hidden.
 
 ## Troubleshooting
 
-**Host key is not trusted.** Run `server test`, verify the fingerprint, then
-`server trust`. A changed fingerprint blocks deploys until re-trusted.
+**Host key is not trusted.** Use **Test connection**, verify the fingerprint,
+then trust it. A changed fingerprint blocks deploys until re-trusted.
 
 **`git ls-files` fails.** Confirm the local path is a git working tree and `git`
 is on `PATH`, or switch the project to files mode.
@@ -149,9 +115,9 @@ deploy as a user that owns the target tree.
 **A check command is missing.** The check runs on the server, not locally.
 Install the interpreter (PHP, Node, Python, bash) or remove the check.
 
-**Secrets unavailable on a headless Linux box.** The OS keychain may be absent.
-Set `UNKI_SLING_VAULT_PASSPHRASE`, then re-enter and save the secret; it is
-written to the age vault at `<config>/secrets.age`.
+**Secrets unavailable.** The OS keychain may be absent. Set
+`UNKI_SLING_VAULT_PASSPHRASE`, then re-enter and save the secret; it is written
+to the age vault at `<config>/secrets.age`.
 
 **A deploy was cancelled mid-apply.** Apply is per-file. Inspect the target and
 run a dry run followed by a normal deploy. No automatic rollback is attempted.

@@ -55,7 +55,8 @@ impl AppPaths {
         })
     }
 
-    /// Build paths from explicit directories. Used by tests and the CLI.
+    /// Build paths from explicit directories. Used by tests and callers that
+    /// supply their own locations.
     pub fn at(config_dir: impl AsRef<Path>, data_dir: impl AsRef<Path>) -> Result<Self> {
         let config_dir = config_dir.as_ref().to_path_buf();
         let data_dir = data_dir.as_ref().to_path_buf();

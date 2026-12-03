@@ -2,7 +2,7 @@
 //!
 //! A deployment is the combination of a local folder, a server and a remote
 //! path. Internally it is still stored as a project plus a target, so existing
-//! data and the CLI keep working.
+//! data keeps working.
 
 use std::path::Path;
 

@@ -239,7 +239,7 @@ impl Pipeline {
 
         if target.protected && options.mode == RunMode::Apply && !options.allow_protected {
             return Err(Error::InvalidInput(format!(
-                "target {} is protected; confirm the deploy in the app or pass --yes-protected",
+                "target {} is protected; confirm the deploy in the app",
                 target.name
             )));
         }

@@ -22,5 +22,5 @@ pub use error::{Error, Result};
 /// Default keychain service name used for all secrets.
 pub const SECRET_SERVICE: &str = "unki-sling";
 
-/// Version reported by the CLI and the desktop app.
+/// Version reported by the desktop app.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

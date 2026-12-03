@@ -30,8 +30,8 @@ Unki Sling deploys code, so it is treated as a privileged local tool.
   There is no "ignore host key" option.
 - "Test connection" may connect without a pinned key only to display the
   fingerprint for explicit trust.
-- `server trust` reconnects with the supplied fingerprint and saves it only if
-  the connection succeeds.
+- Trusting a host key reconnects with the supplied fingerprint and saves it only
+  if the connection succeeds.
 - If the fingerprint differs from the stored value, the SSH client refuses the
   connection and the run fails before authentication or file transfer.
 
@@ -48,7 +48,6 @@ Unki Sling deploys code, so it is treated as a privileged local tool.
   returned over IPC.
 - Logs pass through exact-secret replacement and `key=value` masking before they
   reach the UI, disk or an error message.
-- Secrets are never passed on a command line. The CLI reads them from stdin.
 - Configuration export, when added, must exclude `secret_ref` and all secrets.
 
 ## Remote path and command safety
@@ -73,7 +72,7 @@ Unki Sling deploys code, so it is treated as a privileged local tool.
 - Ownership changes require root or a configured sudo prefix. Otherwise the run
   warns and skips ownership.
 - Applying to a "protected" target requires an explicit confirmation in the UI
-  (or `--yes-protected` on the CLI) and is refused in watch mode.
+  and is refused in watch mode.
 
 ## Logs and data
 
