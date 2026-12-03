@@ -1,7 +1,6 @@
 //! Git revision listing and extraction for rollback deployments.
 
 use std::path::Path;
-use std::process::Command;
 
 use tempfile::TempDir;
 
@@ -23,7 +22,7 @@ pub fn list_revisions(project: &Project, limit: usize) -> Result<Vec<Revision>> 
         )));
     }
     let limit = limit.clamp(1, 500);
-    let output = Command::new("git")
+    let output = crate::process::command("git")
         .arg("-C")
         .arg(&root)
         .args([
@@ -78,7 +77,7 @@ pub fn materialize_revision(project: &Project, sha: &str) -> Result<TempDir> {
         .tempdir()
         .map_err(|e| Error::io(std::env::temp_dir(), e))?;
     let archive_path = dir.path().join("revision.tar");
-    let output = Command::new("git")
+    let output = crate::process::command("git")
         .arg("-C")
         .arg(&root)
         .args(["archive", "--format=tar", "--output"])
@@ -133,7 +132,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let run = |args: &[&str]| {
-            let output = Command::new("git")
+            let output = crate::process::command("git")
                 .arg("-C")
                 .arg(root)
                 .args(args)

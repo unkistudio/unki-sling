@@ -12,6 +12,7 @@ pub mod deploy;
 pub mod error;
 pub mod health;
 pub mod jobs;
+mod process;
 pub mod secret;
 pub mod source;
 pub mod ssh;

@@ -4,6 +4,16 @@ All notable changes to Unki Sling are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.1.1] - 2026-12-03
+
+### Fixed
+
+- Deployment cards now refresh when a watch or background run finishes, so the
+  last deploy counts, bytes and status are current and "Deploying" no longer
+  sticks.
+- Local git commands no longer flash a console window in release builds.
+- The Windows installer publisher is "Unki Studio" instead of "unkisling".
+
 ## [0.1.0] - 2026-12-02
 
 ### Added

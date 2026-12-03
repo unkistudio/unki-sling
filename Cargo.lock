@@ -6469,7 +6469,7 @@ dependencies = [
 
 [[package]]
 name = "unki-sling-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -6491,7 +6491,7 @@ dependencies = [
 
 [[package]]
 name = "unki-sling-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "age",
  "chrono",

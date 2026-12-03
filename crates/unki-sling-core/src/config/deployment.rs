@@ -466,7 +466,7 @@ mod tests {
     #[test]
     fn preview_detects_git_and_checks() {
         let dir = tempfile::tempdir().unwrap();
-        let status = std::process::Command::new("git")
+        let status = crate::process::command("git")
             .args(["init", "-q"])
             .current_dir(dir.path())
             .status()

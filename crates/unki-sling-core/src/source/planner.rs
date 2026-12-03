@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use walkdir::WalkDir;
 
@@ -103,7 +102,7 @@ fn plan_git(project: &Project, root: &Path, matcher: &PathMatcher) -> Result<Vec
         )));
     }
 
-    let mut command = Command::new("git");
+    let mut command = crate::process::command("git");
     command.arg("-C").arg(root).args([
         "ls-files",
         "-z",
@@ -181,7 +180,7 @@ fn plan_git(project: &Project, root: &Path, matcher: &PathMatcher) -> Result<Vec
 }
 
 fn git_executables(root: &Path) -> Result<BTreeMap<String, bool>> {
-    let output = Command::new("git")
+    let output = crate::process::command("git")
         .arg("-C")
         .arg(root)
         .args(["ls-files", "-s", "-z"])
@@ -395,7 +394,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let run = |args: &[&str]| {
-            let output = Command::new("git")
+            let output = crate::process::command("git")
                 .arg("-C")
                 .arg(root)
                 .args(args)
@@ -427,7 +426,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let run = |args: &[&str]| {
-            let output = Command::new("git")
+            let output = crate::process::command("git")
                 .arg("-C")
                 .arg(root)
                 .args(args)
@@ -465,7 +464,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let run = |args: &[&str]| {
-            let output = Command::new("git")
+            let output = crate::process::command("git")
                 .arg("-C")
                 .arg(root)
                 .args(args)

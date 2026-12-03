@@ -13,6 +13,7 @@ const PRESET_CHECKS = [
 ];
 
 const COMMON_EXCLUDES = ["node_modules", ".venv", "__pycache__", ".DS_Store", "Thumbs.db", "dist", "build"];
+const ACTIVITY_LIMIT = 10;
 
 const AUTH_LABELS = {
   key_file: "Key file",
@@ -52,7 +53,7 @@ const state = {
   serverForm: null,
   serverTest: null,
   serverTestError: "",
-  activity: { runs: [], run: null, filter: "" },
+  activity: { runs: [], run: null, filter: "", showAll: false },
   loading: false,
 };
 
@@ -1340,7 +1341,7 @@ function renderActivity() {
   const runs = state.activity.runs.length
     ? `<div class="table-wrap"><table>
         <thead><tr><th>Started</th><th>Deployment</th><th>Kind</th><th>Status</th><th>Changes</th></tr></thead>
-        <tbody>${state.activity.runs.map((run) => {
+        <tbody>${(state.activity.showAll ? state.activity.runs : state.activity.runs.slice(0, ACTIVITY_LIMIT)).map((run) => {
           const deployment = state.deployments.find((item) => item.id === run.target_id);
           return `<tr class="clickable" data-action="activity-run" data-id="${esc(run.id)}">
             <td>${esc(fmtDate(run.started_at))}</td>
@@ -1349,7 +1350,8 @@ function renderActivity() {
             <td>${runPill(run.status)}</td>
             <td class="mono muted">+${run.added} ~${run.changed} −${run.deleted}</td>
           </tr>`;
-        }).join("")}</tbody></table></div>`
+        }).join("")}</tbody></table></div>
+        ${state.activity.runs.length > ACTIVITY_LIMIT ? `<div style="margin-top:12px"><button class="btn btn-ghost btn-sm" data-action="activity-more">${state.activity.showAll ? "Show less" : `Show all ${state.activity.runs.length}`}</button></div>` : ""}`
     : '<div class="notice">No runs yet.</div>';
   return `
     <div class="toolbar">
@@ -1597,6 +1599,10 @@ async function handleAction(element) {
     }
     case "refresh-activity":
       await loadActivity();
+      render();
+      return;
+    case "activity-more":
+      state.activity.showAll = !state.activity.showAll;
       render();
       return;
     case "activity-run": {
@@ -1925,10 +1931,15 @@ function logLine(entry) {
   return `<span class="log-line log-${kind}">${esc(entry.line)}</span>`;
 }
 
+function adoptRun(runId) {
+  if (!runId || state.runId === runId) return;
+  state.runId = runId;
+  state.logs = [];
+}
+
 function handleDeployLog(payload) {
   if (!payload) return;
-  if (state.runId && payload.run_id !== state.runId) return;
-  if (!state.runId) state.runId = payload.run_id;
+  adoptRun(payload.run_id);
   const entry = { stream: payload.stream, line: payload.line };
   state.logs.push(entry);
   if (state.logs.length > 2000) state.logs.splice(0, state.logs.length - 2000);
@@ -1943,19 +1954,29 @@ function handleDeployLog(payload) {
 
 function handleDeployState(payload) {
   if (!payload) return;
-  if (state.runId && payload.run_id !== state.runId) return;
-  if (!state.runId) state.runId = payload.run_id;
-  state.runStatus = payload.status;
-  state.running = payload.status === "running";
-  if (payload.status !== "running") {
-    toast(`${payload.status}: ${payload.summary?.message || ""}`, payload.status === "ok" ? "ok" : "error");
-    refreshDeployments().then(() => {
-      if (state.route.name === "deployment") refreshDetail().then(render).catch(() => {});
-      else render();
-    }).catch(() => {});
-  } else {
+  adoptRun(payload.run_id);
+  if (payload.status === "running") {
+    state.runStatus = "running";
+    state.running = true;
     render();
+    return;
   }
+  state.runStatus = payload.status;
+  state.running = false;
+  toast(`${payload.status}: ${payload.summary?.message || ""}`, payload.status === "ok" ? "ok" : "error");
+  refreshDeployments()
+    .then(() => {
+      if (state.route.name === "deployment") return refreshDetail();
+      render();
+      return null;
+    })
+    .then(() => {
+      if (state.route.name === "deployment") {
+        state.running = state.detail?.summary?.status === "running";
+        render();
+      }
+    })
+    .catch((error) => toastError(error));
 }
 
 async function setupEvents() {
@@ -2037,6 +2058,7 @@ document.addEventListener("change", async (event) => {
   }
   if (element.id === "activity-filter") {
     state.activity.filter = element.value;
+    state.activity.showAll = false;
     await loadActivity();
     render();
     return;
