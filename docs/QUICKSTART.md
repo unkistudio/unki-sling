@@ -50,7 +50,7 @@ The desktop app stores its SQLite database in the platform config directory:
 - Windows: `%APPDATA%\UnkiSling\unki-sling.db`
 - Linux: `~/.config/unki-sling/unki-sling.db`
 
-### Desktop
+Open the app and:
 
 1. **New deployment** starts a four-step wizard: Server, Folder, Destination,
    Review.

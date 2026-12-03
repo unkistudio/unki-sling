@@ -32,7 +32,6 @@ walkdir = { workspace = true }
 zeroize = { workspace = true }
 
 [dev-dependencies]
-clap = { workspace = true }
 tempfile = { workspace = true }
 
 # keyring 3.x has no default credential store; each platform must opt in.

@@ -47,7 +47,7 @@ pub trait EventSink: Send + Sync {
     fn host_key(&self, _server_id: &str, _host: &str, _info: &HostKeyInfo) {}
 }
 
-/// Sink used by tests and by headless callers that do not want events.
+/// Sink used by tests and by callers that do not want events.
 pub struct NoopSink;
 
 impl EventSink for NoopSink {
