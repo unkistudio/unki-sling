@@ -73,3 +73,45 @@ jobs:
           releaseName: "Unki Sling ${{ github.ref_name }}"
           releaseDraft: true
           generateReleaseNotes: true
+
+  macos:
+    runs-on: macos-latest
+    env:
+      CARGO_BUILD_JOBS: 2
+      APPLE_SIGNING_IDENTITY: "-"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - name: Verify tag matches app version
+        run: |
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          test "v$version" = "$GITHUB_REF_NAME" || {
+            echo "Tag $GITHUB_REF_NAME does not match app version $version"
+            exit 1
+          }
+
+      - name: Add universal targets
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "Unki Sling ${{ github.ref_name }}"
+          releaseDraft: true
+          generateReleaseNotes: true
+          args: --target universal-apple-darwin
+
+      - name: Verify macOS bundle
+        run: |
+          codesign -dv --verbose=2 target/universal-apple-darwin/release/bundle/macos/*.app
+          test -n "$(find target/universal-apple-darwin -name '*.dmg')"
