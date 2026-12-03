@@ -836,6 +836,13 @@ fn get_paths(state: State<'_, AppState>) -> PathsInfo {
 }
 
 #[tauri::command]
+fn open_logs_dir(state: State<'_, AppState>) -> Result<(), String> {
+    let dir = state.paths.logs_dir();
+    std::fs::create_dir_all(&dir).map_err(err)?;
+    tauri_plugin_opener::open_path(dir, None::<&str>).map_err(err)
+}
+
+#[tauri::command]
 fn quit_app(app: AppHandle) {
     if let Some(state) = app.try_state::<AppState>() {
         state.watch.shutdown();
@@ -1026,6 +1033,7 @@ fn main() {
             get_settings,
             save_settings,
             get_paths,
+            open_logs_dir,
             vault_status,
             unlock_vault,
             quit_app,

@@ -4,7 +4,6 @@ const tauri = window.__TAURI__ || {};
 const invoke = tauri.core?.invoke || tauri.invoke;
 const listen = tauri.event?.listen;
 const openDialog = tauri.dialog?.open;
-const openExternal = tauri.opener?.openPath;
 
 const PRESET_CHECKS = [
   { id: "php", label: "PHP syntax", command: "find . -type f -name '*.php' -print0 | xargs -0 -n1 php -l" },
@@ -1626,7 +1625,7 @@ async function handleAction(element) {
       return;
     }
     case "open-logs":
-      if (openExternal && state.paths?.logs_dir) await openExternal(state.paths.logs_dir);
+      await invoke("open_logs_dir");
       return;
     case "quit":
       await invoke("quit_app");

@@ -19,8 +19,9 @@ Unki Sling deploys code, so it is treated as a privileged local tool.
 - The window loads a static local bundle. The CSP is
   `default-src 'self'; img-src 'self' asset: data:; style-src 'self' 'unsafe-inline'; script-src 'self'`.
 - No remote content or navigation is allowed.
-- Tauri capabilities are limited to the plugins the app uses: dialog, opener,
-  notification, autostart and core.
+- Tauri capabilities are limited to the plugins the app uses: dialog,
+  notification, autostart and core. The opener plugin is only invoked from Rust
+  to reveal the app's own logs directory.
 - No telemetry, crash reporting or update checks.
 
 ## Host keys
