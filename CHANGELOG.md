@@ -4,6 +4,13 @@ All notable changes to Unki Sling are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [Unreleased]
+
+### Added
+
+- macOS builds: a universal `.dmg` for Apple Silicon and Intel Macs, with
+  native window, menu bar and Dock behaviour.
+
 ## [0.1.1] - 2026-12-03
 
 ### Fixed

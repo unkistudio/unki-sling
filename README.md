@@ -23,10 +23,16 @@ Download the latest installers from
 - **Windows:** `Unki.Sling_<version>_x64-setup.exe` (recommended) or
   `Unki.Sling_<version>_x64_en-US.msi`.
 - **Linux:** `.deb`, `.rpm` or `.AppImage`.
+- **macOS:** `Unki.Sling_<version>_universal.dmg` (macOS 10.15+, Apple Silicon
+  and Intel).
 
 The Windows installers are unsigned, so SmartScreen may show "Unknown publisher";
 choose **More info → Run anyway**. For the AppImage, make it executable and run
 it (`chmod +x Unki.Sling_*.AppImage`).
+
+macOS may block the first launch of a downloaded app. Open **System Settings →
+Privacy & Security** and choose **Open Anyway**. If macOS reports that the app is
+damaged, run `xattr -dr com.apple.quarantine "/Applications/Unki Sling.app"`.
 
 ## Run requirements
 
@@ -36,6 +42,8 @@ No Rust or Node is needed to install and run a release build.
   missing, the installer downloads and installs it.
 - **Linux:** WebKitGTK 4.1. The `.deb` and `.rpm` install it automatically; the
   AppImage expects it on the system.
+- **macOS:** macOS 10.15 or newer. The app is universal, so one download covers
+  Apple Silicon and Intel Macs.
 - `git` on the local machine for git-aware source detection and revision
   deploys. Plain-folder deployments do not need it.
 - A remote POSIX shell with `tar`, `gzip`, `mktemp` and `sha256sum`.

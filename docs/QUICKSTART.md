@@ -8,10 +8,16 @@ Download the latest installers from
 - **Windows:** `Unki.Sling_<version>_x64-setup.exe` (recommended) or
   `Unki.Sling_<version>_x64_en-US.msi`.
 - **Linux:** `.deb`, `.rpm` or `.AppImage`.
+- **macOS:** `Unki.Sling_<version>_universal.dmg` (macOS 10.15+, Apple Silicon
+  and Intel).
 
 The Windows installers are unsigned, so SmartScreen may show "Unknown publisher";
 choose **More info → Run anyway**. For the AppImage, run
 `chmod +x Unki.Sling_*.AppImage` first.
+
+macOS may block the first launch of a downloaded app. Open **System Settings →
+Privacy & Security** and choose **Open Anyway**. If macOS reports that the app is
+damaged, run `xattr -dr com.apple.quarantine "/Applications/Unki Sling.app"`.
 
 Installing does not require Rust or Node; those are only needed for source
 builds.
@@ -43,6 +49,17 @@ sudo dnf install gcc gcc-c++ make pkgconf-pkg-config webkit2gtk4.1-devel \
 `rusqlite` is built with the bundled SQLite, so no system SQLite package is
 required.
 
+### macOS
+
+1. Install the command line tools so `git` and a linker are available:
+   `xcode-select --install`.
+2. Install Rust stable (1.100.1) with `rustup`.
+3. For a universal build, add both architectures:
+   `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
+
+No Homebrew packages are required. Xcode is not needed, only the command line
+tools.
+
 ## Build
 
 ```sh
@@ -59,12 +76,22 @@ On Windows this produces an MSI and an NSIS installer under
 `target/release/bundle/`, plus the release binary at
 `target/release/unki-sling-app.exe`.
 
+On macOS, add the architecture target to produce a universal bundle:
+
+```sh
+cargo tauri build --target universal-apple-darwin
+```
+
+That writes a `.app` and a `.dmg` under
+`target/universal-apple-darwin/release/bundle/`.
+
 ## Configure a deployment
 
 The desktop app stores its SQLite database in the platform config directory:
 
 - Windows: `%APPDATA%\UnkiSling\unki-sling.db`
 - Linux: `~/.config/unki-sling/unki-sling.db`
+- macOS: `~/Library/Application Support/unki-sling/unki-sling.db`
 
 Open the app and:
 
