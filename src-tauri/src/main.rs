@@ -862,6 +862,9 @@ fn read_log_tail(path: &str) -> String {
 }
 
 fn show_main(app: &AppHandle) {
+    // Unhide the whole app so Cmd+H can be undone as well as window hiding.
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
@@ -908,12 +911,45 @@ fn build_tray(app: &mut tauri::App) -> tauri::Result<()> {
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
+
+    // Menu bar items take a template image: black plus alpha, recoloured by the
+    // system for the light and dark menu bar.
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(template) =
+            tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png"))
+        {
+            builder = builder.icon(template).icon_as_template(true);
+        }
+    }
+
     builder.build(app)?;
     Ok(())
 }
 
+/// Finder launches an app with a minimal `PATH`, so a `git` installed by
+/// Homebrew is invisible unless its directory is added back.
+#[cfg(target_os = "macos")]
+fn augment_path() {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
+    for extra in ["/opt/homebrew/bin", "/usr/local/bin"] {
+        if !dirs.iter().any(|dir| dir == Path::new(extra)) {
+            dirs.push(PathBuf::from(extra));
+        }
+    }
+    if let Ok(joined) = std::env::join_paths(dirs) {
+        // SAFETY: runs once at startup before any other thread touches the
+        // environment.
+        unsafe { std::env::set_var("PATH", joined) };
+    }
+}
+
 fn main() {
-    tauri::Builder::default()
+    #[cfg(target_os = "macos")]
+    augment_path();
+
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             show_main(app);
         }))
@@ -982,21 +1018,29 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                let app = window.app_handle();
-                let state = app.state::<AppState>();
-                let watching = state
-                    .store
-                    .list_targets(None)
-                    .map(|targets| targets.into_iter().any(|target| target.watch))
-                    .unwrap_or(false);
-                if watching {
-                    api.prevent_close();
-                    let _ = window.hide();
-                } else {
-                    api.prevent_close();
-                    let _ = window.app_handle().emit("app:confirm-quit", ());
-                }
+            let WindowEvent::CloseRequested { api, .. } = event else {
+                return;
+            };
+            api.prevent_close();
+
+            // macOS keeps an app alive when its last window closes; the Dock
+            // icon brings the window back through RunEvent::Reopen.
+            if cfg!(target_os = "macos") {
+                let _ = window.hide();
+                return;
+            }
+
+            let app = window.app_handle();
+            let state = app.state::<AppState>();
+            let watching = state
+                .store
+                .list_targets(None)
+                .map(|targets| targets.into_iter().any(|target| target.watch))
+                .unwrap_or(false);
+            if watching {
+                let _ = window.hide();
+            } else {
+                let _ = app.emit("app:confirm-quit", ());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -1038,6 +1082,19 @@ fn main() {
             unlock_vault,
             quit_app,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Unki Sling");
+        .build(tauri::generate_context!())
+        .expect("error while building Unki Sling");
+
+    app.run(|app, event| match event {
+        // Dock click, or a second launch, while the window is hidden.
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Reopen { .. } => show_main(app),
+        // Cmd+Q and the tray quit path never reach CloseRequested.
+        tauri::RunEvent::Exit => {
+            if let Some(state) = app.try_state::<AppState>() {
+                state.watch.shutdown();
+            }
+        }
+        _ => {}
+    });
 }

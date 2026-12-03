@@ -162,5 +162,9 @@ Install the interpreter (PHP, Node, Python, bash) or remove the check.
 `UNKI_SLING_VAULT_PASSPHRASE`, then re-enter and save the secret; it is written
 to the age vault at `<config>/secrets.age`.
 
+**macOS asks for the login keychain after an update.** The app is signed per
+build, so macOS treats each update as a new app. Approve the prompt once for the
+current version; the stored secrets remain valid.
+
 **A deploy was cancelled mid-apply.** Apply is per-file. Inspect the target and
 run a dry run followed by a normal deploy. No automatic rollback is attempted.
