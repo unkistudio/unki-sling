@@ -1,16 +1,19 @@
 # Rust
-/target
+target/
 **/*.rs.bk
 *.pdb
 *.ilk
 *.exp
 *.lib
 *.dll
+*.rlib
+*.rmeta
+*.profraw
+*.profdata
 
 # Cargo/Tauri generated artefacts
 /gen
 src-tauri/gen/
-src-tauri/target/
 
 # Local build output
 /dist
@@ -40,6 +43,11 @@ secrets.age
 .env
 .env.*
 !.env.example
+*.pem
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
 
 # Logs
 logs/
@@ -48,11 +56,22 @@ logs/
 # Editor / OS noise
 .vscode/
 .idea/
+.vs/
+.fleet/
 *.swp
 *~
+*.user
+*.suo
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Merge/backup leftovers
+*.orig
+*.rej
+*.bak
+*.tmp
+.history/
 
 # Local test fixtures and deployment scratch space
 /tmp/
