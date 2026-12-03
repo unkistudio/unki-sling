@@ -13,6 +13,9 @@ The Windows installers are unsigned, so SmartScreen may show "Unknown publisher"
 choose **More info → Run anyway**. For the AppImage, run
 `chmod +x Unki.Sling_*.AppImage` first.
 
+Installing does not require Rust or Node; those are only needed for source
+builds.
+
 ## Build dependencies
 
 ### Windows

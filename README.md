@@ -28,16 +28,23 @@ The Windows installers are unsigned, so SmartScreen may show "Unknown publisher"
 choose **More info → Run anyway**. For the AppImage, make it executable and run
 it (`chmod +x Unki.Sling_*.AppImage`).
 
-## Requirements
+## Run requirements
 
-- Rust 1.100.1 (see `rust-toolchain.toml`).
-- `git` on the local machine only for git source mode and revision deploys.
+No Rust or Node is needed to install and run a release build.
+
+- **Windows:** Windows 10 or 11. WebView2 ships with current releases; if it is
+  missing, the installer downloads and installs it.
+- **Linux:** WebKitGTK 4.1. The `.deb` and `.rpm` install it automatically; the
+  AppImage expects it on the system.
+- `git` on the local machine for git-aware source detection and revision
+  deploys. Plain-folder deployments do not need it.
 - A remote POSIX shell with `tar`, `gzip`, `mktemp` and `sha256sum`.
-- Windows: WebView2 (installed with current Windows releases).
-- Linux desktop build: WebKitGTK 4.1 and libayatana-appindicator development
-  packages.
 
 ## Build
+
+Building from source needs Rust 1.100.1 (see `rust-toolchain.toml`) and, on
+Windows, the Visual Studio C++ build tools. Linux build packages are listed in
+[docs/QUICKSTART.md](docs/QUICKSTART.md).
 
 ```sh
 cargo build --release -p unki-sling-app
@@ -45,13 +52,12 @@ cargo build --release -p unki-sling-app
 
 The binary is `target/release/unki-sling-app`.
 
-To produce an installer, install Tauri CLI and run:
+To produce an installer, install the Tauri CLI
+(`cargo install tauri-cli --locked`) and run:
 
 ```sh
 cargo tauri build
 ```
-
-Linux notes and the exact package list are in [docs/QUICKSTART.md](docs/QUICKSTART.md).
 
 ## First run
 
