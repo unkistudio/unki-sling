@@ -27,7 +27,7 @@ use unki_sling_core::config::models::{
 };
 use unki_sling_core::config::{AppPaths, Store};
 use unki_sling_core::deploy::{
-    DeployPlan, EventSink, LogStream, Pipeline, RunOptions, ssh_config_for_server,
+    DeployPlan, EventSink, LogStream, Pipeline, ResetOutcome, RunOptions, ssh_config_for_server,
 };
 use unki_sling_core::secret::SecretManager;
 use unki_sling_core::ssh::{
@@ -765,6 +765,22 @@ async fn verify_target(
 }
 
 #[tauri::command]
+async fn reset_deployment(
+    state: State<'_, AppState>,
+    target_id: String,
+    purge_remote: bool,
+) -> Result<ResetOutcome, String> {
+    if state.pipeline.jobs().is_target_busy(&target_id) {
+        return Err("deployment already has an active run".into());
+    }
+    let pipeline = Arc::clone(&state.pipeline);
+    pipeline
+        .reset_manifest(&target_id, purge_remote, CancellationToken::new())
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
 fn list_runs(
     state: State<'_, AppState>,
     target_id: Option<String>,
@@ -1094,6 +1110,7 @@ fn main() {
             deploy_revision,
             cancel_run,
             verify_target,
+            reset_deployment,
             list_runs,
             get_run,
             list_revisions,

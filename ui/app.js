@@ -1246,6 +1246,13 @@ function renderDeploymentSettings() {
           <div class="field full"><label>Remote health command</label><input name="health_command" value="${esc(target.health?.remote_command || "")}" /></div>
         </div>
       </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Reset &amp; repush</h2></div>
+        <p class="caption">Deletes every file this deployment tracks on the server, forgets the deploy manifest, then uploads the whole folder again. A snapshot is taken first when snapshots are enabled.</p>
+        <div class="toolbar" style="margin-top:12px">
+          <button class="btn btn-secondary" type="button" data-action="reset-deployment" ${state.running ? "disabled" : ""}>${icon("refresh", 15)} Reset &amp; repush</button>
+        </div>
+      </div>
       <div class="toolbar settings-actions">
         <button class="btn btn-primary" type="submit">Save changes</button>
         <span class="spacer"></span>
@@ -1568,6 +1575,26 @@ async function handleAction(element) {
       await loadAll();
       await navigate({ name: "deployments" });
       toast("Deployment deleted", "ok");
+      return;
+    }
+    case "reset-deployment": {
+      const summary = state.detail?.summary;
+      if (!summary) return;
+      const proceed = await askConfirm({
+        title: "Reset manifest and repush?",
+        message: `Delete the files ${summary.name} tracks on ${summary.remote_path}, forget the deploy manifest, and upload everything again?`,
+        confirmLabel: "Reset and repush",
+        danger: true,
+      });
+      if (!proceed) return;
+      try {
+        const result = await invoke("reset_deployment", { targetId: summary.id, purgeRemote: true });
+        toast(result.removed ? `Removed ${result.removed} tracked file(s); repushing` : "Manifest cleared; repushing", "ok");
+        state.detailTab = "changes";
+        await startDeployment(summary.id, "apply");
+      } catch (error) {
+        toastError(error);
+      }
       return;
     }
     case "cancel":

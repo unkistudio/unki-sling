@@ -1,5 +1,6 @@
 //! The deploy pipeline: plan, stage, upload, guard, check, apply, record.
 
+use std::fmt::Write as _;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -76,6 +77,16 @@ impl Default for RunOptions {
     }
 }
 
+/// What a manifest reset did.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ResetOutcome {
+    /// Files the manifest tracked before the reset.
+    pub tracked: usize,
+    /// Files removed from the server (only when purging).
+    pub removed: usize,
+    pub purged: bool,
+}
+
 /// Everything produced by a run.
 #[derive(Debug, Clone)]
 pub struct RunOutcome {
@@ -145,6 +156,72 @@ impl Pipeline {
         let target = self.store.get_target(target_id)?;
         let project = self.store.get_project(&target.project_id)?;
         list_revisions(&project, 50)
+    }
+
+    /// Forget the deploy manifest and optionally delete the files it tracks.
+    ///
+    /// With `purge_remote`, only manifest-listed paths inside the target's
+    /// `remote_path` are removed; the root itself is never touched. Snapshots
+    /// follow the app settings, so a purge can be recovered.
+    pub async fn reset_manifest(
+        &self,
+        target_id: &str,
+        purge_remote: bool,
+        cancel: CancellationToken,
+    ) -> Result<ResetOutcome> {
+        let target = self.store.get_target(target_id)?;
+        let server = self.store.get_server(&target.server_id)?;
+        validate_remote_root(&target.remote_path)?;
+
+        let manifest = self.store.manifest(target_id)?;
+        let mut outcome = ResetOutcome {
+            tracked: manifest.len(),
+            removed: 0,
+            purged: purge_remote,
+        };
+
+        if purge_remote && !manifest.is_empty() {
+            if server.host_key_fingerprint.is_none() {
+                return Err(Error::HostKey(format!(
+                    "host key for {} is not trusted yet; use Test connection and trust the fingerprint first",
+                    server.host
+                )));
+            }
+            let (config, _secrets) = ssh_config_for_server(&server, &self.secrets)?;
+            let client = SshClient::connect(&config).await?;
+            let settings = self.store.load_settings()?;
+            let snapshot = self.snapshot_path(&settings);
+            let sudo = permission_plan(&target, &server)?.sudo;
+            let script = build_reset_script(
+                &target.remote_path,
+                &manifest,
+                snapshot.as_deref(),
+                sudo.as_deref(),
+            )?;
+
+            let output = client
+                .exec_with_stdin("sh -s", script.as_bytes(), &cancel)
+                .await;
+            let output = match output {
+                Ok(output) => output,
+                Err(error) => {
+                    let _ = client.disconnect().await;
+                    return Err(error);
+                }
+            };
+            if !output.stdout.is_empty() {
+                tracing::info!("manifest reset: {}", output.stdout.trim());
+            }
+            if !output.success() {
+                let _ = client.disconnect().await;
+                return Err(remote_error("reset script failed", &output));
+            }
+            outcome.removed = manifest.len();
+            let _ = client.disconnect().await;
+        }
+
+        self.store.clear_manifest(target_id)?;
+        Ok(outcome)
     }
 
     /// Verify the server against the stored manifest.
@@ -790,6 +867,46 @@ fn remote_error(context: &str, output: &CommandOutput) -> Error {
         output.status,
         truncate(detail, 1000)
     ))
+}
+
+/// Remove the manifest's files inside the deploy root, then prune empty dirs.
+fn build_reset_script(
+    remote_root: &str,
+    manifest: &[ManifestEntry],
+    snapshot: Option<&str>,
+    sudo: Option<&str>,
+) -> Result<String> {
+    validate_remote_root(remote_root)?;
+    if let Some(path) = snapshot {
+        validate_remote_root(path)?;
+    }
+
+    let mut script = String::with_capacity(512 + manifest.len() * 80);
+    script.push_str("#!/bin/sh\nset -eu\n\n");
+    let _ = writeln!(script, "DEST={}", shell_quote(remote_root));
+    let _ = writeln!(script, "SNAPSHOT={}", shell_quote(snapshot.unwrap_or("")));
+    let _ = writeln!(script, "SUDO={}", shell_quote(sudo.unwrap_or("")));
+    script.push_str(
+        "if [ ! -d \"$DEST\" ]; then\n  echo \"remote path is missing\" >&2\n  exit 1\nfi\n",
+    );
+    script.push_str(
+        "if [ -n \"$SNAPSHOT\" ]; then\n  $SUDO mkdir -p \"$(dirname \"$SNAPSHOT\")\"\n  $SUDO tar -czf \"$SNAPSHOT\" -C \"$DEST\" .\nfi\n",
+    );
+    script.push_str("cd \"$DEST\"\n");
+
+    // Chunk the removals so a very large manifest cannot exceed ARG_MAX.
+    for chunk in manifest.chunks(200) {
+        let mut line = String::from("$SUDO rm -f --");
+        for entry in chunk {
+            validate_remote_rel(&entry.path)?;
+            line.push(' ');
+            line.push_str(&shell_quote(&entry.path));
+        }
+        script.push_str(&line);
+        script.push('\n');
+    }
+    script.push_str("$SUDO find . -mindepth 1 -depth -type d -empty -delete\n");
+    Ok(script)
 }
 
 async fn cleanup_stage(client: &SshClient, stage_path: &str) {
