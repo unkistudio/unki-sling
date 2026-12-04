@@ -4,6 +4,25 @@ All notable changes to Unki Sling are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.3.0] - 2026-12-04
+
+### Added
+
+- Reset & repush on the deployment Settings tab: snapshot, remove only the
+  files the manifest tracks, clear the manifest and deploy everything again.
+- Deployment history keeps the latest ten runs and expands on demand, with the
+  same single Changes column as Activity.
+
+### Fixed
+
+- Uploads no longer deadlock when the remote extracts files: tar output is
+  written to a file instead of filling the SSH window, each chunk has a stall
+  timeout, progress is logged every 5 MiB and Cancel interrupts the upload.
+- Server checks run through the job registry, so they report a run id, show
+  live state and can be cancelled.
+- Runs left "running" by a crash or forced quit are marked cancelled at
+  startup instead of sticking in the UI.
+
 ## [0.2.0] - 2026-12-03
 
 ### Added
