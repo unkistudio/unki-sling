@@ -8,20 +8,25 @@ semantic versioning.
 
 ### Added
 
-- Reset & repush on the deployment Settings tab: snapshot, remove only the
-  files the manifest tracks, clear the manifest and deploy everything again.
-- Deployment history keeps the latest ten runs and expands on demand, with the
-  same single Changes column as Activity.
+- **Reset & repush** in deployment settings. Deletes only the files this
+  deployment tracks on the server, clears the manifest and uploads the whole
+  folder again, so a fresh start no longer means deleting and rebuilding the
+  deployment. A snapshot is taken first when snapshots are enabled.
+- Deployment history shows the latest ten runs with a "Show all" button, and
+  uses the same single Changes column as Activity.
 
 ### Fixed
 
-- Uploads no longer deadlock when the remote extracts files: tar output is
-  written to a file instead of filling the SSH window, each chunk has a stall
-  timeout, progress is logged every 5 MiB and Cancel interrupts the upload.
-- Server checks run through the job registry, so they report a run id, show
-  live state and can be cancelled.
-- Runs left "running" by a crash or forced quit are marked cancelled at
-  startup instead of sticking in the UI.
+- Large deploys could hang indefinitely with no log output, and Cancel did
+  nothing. Uploads now log progress every 5 MiB, abort with a clear "upload
+  stalled" error after 60 seconds without progress, and stop immediately when
+  cancelled. The underlying SSH deadlock is gone.
+- "Check server" now runs like a normal deploy: live log, real status, a run id
+  and a working Cancel button.
+- Runs interrupted by a crash or forced quit no longer sit at "Running" forever;
+  they are marked cancelled the next time the app starts.
+- Reset & repush no longer fails when leftover empty folders cannot be pruned;
+  that cleanup is cosmetic and no longer aborts the reset.
 
 ## [0.2.0] - 2026-12-03
 
@@ -101,3 +106,8 @@ semantic versioning.
 - Large change lists collapse to twelve rows with a show-all control.
 - Wizard chips keep the Advanced section open, and completed steps can be
   clicked to go back.
+
+[0.3.0]: https://github.com/unkistudio/unki-sling/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/unkistudio/unki-sling/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/unkistudio/unki-sling/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/unkistudio/unki-sling/releases/tag/v0.1.0
