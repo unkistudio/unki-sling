@@ -1471,13 +1471,19 @@ async function toggleWatch(deployment, enabled) {
 }
 
 async function verifyDeployment(id) {
+  state.logs = [];
+  state.running = true;
+  state.runId = null;
+  state.runStatus = "running";
+  state.followId = id;
+  render();
   try {
-    const report = await invoke("verify_target", { targetId: id });
-    toast(report.summary, report.ok ? "ok" : "error");
-    await refreshDeployments();
-    if (state.route.name === "deployment") await refreshDetail();
+    state.runId = await invoke("verify_target", { targetId: id });
     render();
   } catch (error) {
+    state.running = false;
+    state.runStatus = null;
+    render();
     toastError(error);
   }
 }

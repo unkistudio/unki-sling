@@ -27,7 +27,7 @@ use unki_sling_core::config::models::{
 };
 use unki_sling_core::config::{AppPaths, Store};
 use unki_sling_core::deploy::{
-    DeployPlan, DriftReport, EventSink, LogStream, Pipeline, RunOptions, ssh_config_for_server,
+    DeployPlan, EventSink, LogStream, Pipeline, RunOptions, ssh_config_for_server,
 };
 use unki_sling_core::secret::SecretManager;
 use unki_sling_core::ssh::{
@@ -733,15 +733,35 @@ fn cancel_run(state: State<'_, AppState>, run_id: String) -> bool {
 
 #[tauri::command]
 async fn verify_target(
+    app: AppHandle,
     state: State<'_, AppState>,
     target_id: String,
-) -> Result<DriftReport, String> {
+) -> Result<String, String> {
+    preflight(&state, &target_id, RunMode::Verify, false)?;
     let pipeline = Arc::clone(&state.pipeline);
-    let (report, _run) = pipeline
-        .verify(&target_id, CancellationToken::new())
-        .await
-        .map_err(err)?;
-    Ok(report)
+    let run_id = uuid::Uuid::new_v4().to_string();
+    let task_id = run_id.clone();
+    tauri::async_runtime::spawn(async move {
+        let options = RunOptions {
+            mode: RunMode::Verify,
+            ..RunOptions::default()
+        };
+        if let Err(error) = pipeline
+            .run_with_id(&task_id, &target_id, options, CancellationToken::new())
+            .await
+        {
+            eprintln!("verify run failed: {error}");
+            let _ = app.emit(
+                "deploy:state",
+                serde_json::json!({
+                    "run_id": task_id,
+                    "status": "failed",
+                    "summary": { "message": error.to_string() },
+                }),
+            );
+        }
+    });
+    Ok(run_id)
 }
 
 #[tauri::command]
@@ -976,6 +996,11 @@ fn main() {
 
             if let Ok(settings) = store.load_settings() {
                 let _ = store.prune_runs(settings.log_retention_days);
+            }
+            if let Ok(cancelled) = store.cancel_interrupted_runs()
+                && cancelled > 0
+            {
+                tracing::warn!("marked {cancelled} interrupted run(s) as cancelled");
             }
 
             let sink: Arc<dyn EventSink> = Arc::new(TauriSink {

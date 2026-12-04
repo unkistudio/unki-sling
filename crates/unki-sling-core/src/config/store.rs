@@ -582,6 +582,21 @@ impl Store {
         })
     }
 
+    /// Mark runs left in `running` by an earlier session as cancelled.
+    ///
+    /// Nothing in this process owns them, so without this a crash or forced
+    /// quit leaves the run looking active in the UI forever.
+    pub fn cancel_interrupted_runs(&self) -> Result<usize> {
+        let finished_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        self.db.with_conn(|conn| {
+            let updated = conn.execute(
+                "UPDATE runs SET status = 'cancelled', finished_at = ?1 WHERE status = 'running'",
+                [finished_at],
+            )?;
+            Ok(updated)
+        })
+    }
+
     pub fn prune_runs(&self, older_than_days: u32) -> Result<usize> {
         let cutoff = chrono::Utc::now() - chrono::Duration::days(i64::from(older_than_days));
         let cutoff = cutoff.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
