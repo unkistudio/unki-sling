@@ -16,7 +16,7 @@ use crate::config::models::{
 use crate::config::store::Store;
 use crate::deploy::archive::build_archive;
 use crate::deploy::drift::{self, DriftReport};
-use crate::deploy::paths::validate_remote_root;
+use crate::deploy::paths::{validate_remote_rel, validate_remote_root};
 use crate::deploy::plan::DeployPlan;
 use crate::deploy::revisions::{list_revisions, materialize_revision};
 use crate::deploy::script::{ApplyScript, build_apply_script, permission_plan};
@@ -905,7 +905,10 @@ fn build_reset_script(
         script.push_str(&line);
         script.push('\n');
     }
-    script.push_str("$SUDO find . -mindepth 1 -depth -type d -empty -delete\n");
+    // Pruning empty directories is cosmetic. A tree that changes while find
+    // walks it makes find exit non-zero, which must not fail the reset after
+    // the tracked files are already gone.
+    script.push_str("$SUDO find . -mindepth 1 -depth -type d -empty -delete 2>/dev/null || true\n");
     Ok(script)
 }
 
