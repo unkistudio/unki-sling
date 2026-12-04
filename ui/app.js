@@ -45,6 +45,7 @@ const state = {
   detailError: "",
   detailRun: null,
   planExpanded: false,
+  historyExpanded: false,
   logs: [],
   running: false,
   runId: null,
@@ -295,7 +296,10 @@ async function navigate(route) {
       state.runId = null;
       state.runStatus = null;
     }
-    if (route.id !== previousId) state.planExpanded = false;
+    if (route.id !== previousId) {
+      state.planExpanded = false;
+      state.historyExpanded = false;
+    }
     await loadDeployment(route.id);
   }
   if (route.name === "activity") {
@@ -1174,13 +1178,15 @@ function renderHistoryTab() {
   if (state.historyLoading) {
     return '<div class="loading-inline"><span class="spinner"></span> Loading runs and revisions…</div>';
   }
+  const shown = state.historyExpanded ? state.detailRuns : state.detailRuns.slice(0, ACTIVITY_LIMIT);
   const runs = state.detailRuns.length
     ? `<div class="table-wrap"><table>
-        <thead><tr><th>Started</th><th>Kind</th><th>Status</th><th>Added</th><th>Changed</th><th>Deleted</th></tr></thead>
-        <tbody>${state.detailRuns.map((run) => `<tr class="clickable" data-action="activity-run" data-id="${esc(run.id)}">
+        <thead><tr><th>Started</th><th>Kind</th><th>Status</th><th>Changes</th></tr></thead>
+        <tbody>${shown.map((run) => `<tr class="clickable" data-action="activity-run" data-id="${esc(run.id)}">
           <td>${esc(fmtDate(run.started_at))}</td><td>${esc(run.kind)}</td><td>${runPill(run.status)}</td>
-          <td>${run.added}</td><td>${run.changed}</td><td>${run.deleted}</td>
-        </tr>`).join("")}</tbody></table></div>`
+          <td class="mono muted">+${run.added} ~${run.changed} −${run.deleted}</td>
+        </tr>`).join("")}</tbody></table></div>
+        ${state.detailRuns.length > ACTIVITY_LIMIT ? `<div style="margin-top:12px"><button class="btn btn-ghost btn-sm" data-action="history-more">${state.historyExpanded ? "Show less" : `Show all ${state.detailRuns.length}`}</button></div>` : ""}`
     : '<div class="notice">No runs yet.</div>';
 
   const revisions = state.detailRevisions.length
@@ -1636,6 +1642,10 @@ async function handleAction(element) {
       return;
     case "activity-more":
       state.activity.showAll = !state.activity.showAll;
+      render();
+      return;
+    case "history-more":
+      state.historyExpanded = !state.historyExpanded;
       render();
       return;
     case "activity-run": {
