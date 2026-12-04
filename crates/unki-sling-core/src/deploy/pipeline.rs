@@ -324,8 +324,13 @@ impl Pipeline {
 
         let (status, message) = match &result {
             Ok(()) => {
-                if let Some(drift) = execution.drift.as_ref().filter(|report| !report.ok) {
-                    (RunStatus::Failed, drift.summary())
+                if let Some(drift) = execution.drift.as_ref() {
+                    let status = if drift.ok {
+                        RunStatus::Ok
+                    } else {
+                        RunStatus::Failed
+                    };
+                    (status, drift.summary())
                 } else if let Some(health) = execution.health.as_ref().filter(|report| !report.ok) {
                     (RunStatus::Failed, health.summary())
                 } else if let Some(plan) = execution.plan.as_ref() {
@@ -527,11 +532,26 @@ impl Pipeline {
             plan.uploads().len(),
             plan.total_bytes
         ));
-        let extract = format!("tar -xzf - -C {}", shell_quote(&stage_path));
+        // Send tar's own output to a file instead of the SSH channel. While the
+        // archive is streaming we are not reading the channel, so a chatty tar
+        // (warnings, one line per file) can fill the remote window, which stops
+        // the server from draining stdin and deadlocks the upload.
+        let extract_log = format!("{stage_path}/.extract.log");
+        let extract = format!(
+            "tar -xzf - -C {stage} >{log} 2>&1; rc=$?; if [ \"$rc\" -ne 0 ]; then tail -n 40 {log} >&2; fi; exit $rc",
+            stage = shell_quote(&stage_path),
+            log = shell_quote(&extract_log),
+        );
         let archive_file =
             std::fs::File::open(archive.path()).map_err(|e| Error::io(archive.path(), e))?;
+        let mut reported = 0u64;
         let output = client
-            .exec_with_reader(&extract, archive_file, cancel)
+            .exec_with_reader_progress(&extract, archive_file, cancel, |sent| {
+                if sent.saturating_sub(reported) >= UPLOAD_PROGRESS_STEP {
+                    reported = sent;
+                    logger.info(&format!("uploaded {sent} of {} bytes", plan.total_bytes));
+                }
+            })
             .await;
         let output = match output {
             Ok(output) if output.success() => output,
@@ -545,6 +565,7 @@ impl Pipeline {
             }
         };
         drop(output);
+        logger.info(&format!("upload complete: {} bytes", plan.total_bytes));
 
         let apply_result: Result<CommandOutput> = async {
             let guard = drift::check_drift(
@@ -970,6 +991,9 @@ impl std::fmt::Debug for RunLogger {
 
 /// Exposed for callers that need the same timeout conventions.
 pub const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// Log an upload progress line every this many bytes.
+const UPLOAD_PROGRESS_STEP: u64 = 5 * 1024 * 1024;
 
 #[cfg(test)]
 mod tests {

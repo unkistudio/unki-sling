@@ -110,6 +110,10 @@ impl CommandOutput {
     }
 }
 
+/// A 32 KiB chunk that cannot be handed to the remote within this window means
+/// the upload is stalled (the server stopped draining stdin), not merely slow.
+const UPLOAD_STALL_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// Result of checking remote prerequisites.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrereqReport {
@@ -253,10 +257,7 @@ impl SshClient {
 
         for chunk in input.chunks(32 * 1024) {
             if cancel.is_cancelled() {
-                let _ = self
-                    .handle
-                    .disconnect(russh::Disconnect::ByApplication, "cancelled", "en")
-                    .await;
+                self.abort().await;
                 return Err(Error::Cancelled);
             }
             channel
@@ -277,18 +278,34 @@ impl SshClient {
     pub async fn exec_with_reader(
         &self,
         command: &str,
+        reader: impl std::io::Read,
+        cancel: &CancellationToken,
+    ) -> Result<CommandOutput> {
+        self.exec_with_reader_progress(command, reader, cancel, |_| {})
+            .await
+    }
+
+    /// Same as [`Self::exec_with_reader`], reporting the number of bytes sent
+    /// after every successfully written chunk.
+    ///
+    /// Each write is bounded by [`UPLOAD_STALL_TIMEOUT`] and races the
+    /// cancellation token. Without this a remote that stops draining stdin
+    /// blocks the run forever inside `channel.data`, which also makes the run
+    /// impossible to cancel.
+    pub async fn exec_with_reader_progress(
+        &self,
+        command: &str,
         mut reader: impl std::io::Read,
         cancel: &CancellationToken,
+        mut progress: impl FnMut(u64),
     ) -> Result<CommandOutput> {
         let mut channel = self.handle.channel_open_session().await?;
         channel.exec(true, command).await?;
         let mut buffer = vec![0u8; 32 * 1024];
+        let mut sent = 0u64;
         loop {
             if cancel.is_cancelled() {
-                let _ = self
-                    .handle
-                    .disconnect(russh::Disconnect::ByApplication, "cancelled", "en")
-                    .await;
+                self.abort().await;
                 return Err(Error::Cancelled);
             }
             let read = reader
@@ -297,16 +314,46 @@ impl SshClient {
             if read == 0 {
                 break;
             }
-            channel
-                .data(&buffer[..read])
-                .await
-                .map_err(|_| Error::Ssh("could not write to remote stdin".into()))?;
+            let write = tokio::select! {
+                biased;
+                _ = cancel.cancelled() => None,
+                result = tokio::time::timeout(UPLOAD_STALL_TIMEOUT, channel.data(&buffer[..read])) => Some(result),
+            };
+            match write {
+                None => {
+                    self.abort().await;
+                    return Err(Error::Cancelled);
+                }
+                Some(Ok(Ok(()))) => {}
+                Some(Ok(Err(_))) => {
+                    self.abort().await;
+                    return Err(Error::Ssh("could not write to remote stdin".into()));
+                }
+                Some(Err(_)) => {
+                    self.abort().await;
+                    return Err(Error::Ssh(format!(
+                        "upload stalled after {sent} bytes: the server stopped accepting data for {}s",
+                        UPLOAD_STALL_TIMEOUT.as_secs()
+                    )));
+                }
+            }
+            sent += read as u64;
+            progress(sent);
         }
         channel
             .eof()
             .await
             .map_err(|_| Error::Ssh("could not close remote stdin".into()))?;
         self.collect(&mut channel, cancel).await
+    }
+
+    /// Close the connection after an abort. Errors are ignored because the
+    /// caller is already unwinding.
+    async fn abort(&self) {
+        let _ = self
+            .handle
+            .disconnect(russh::Disconnect::ByApplication, "cancelled", "en")
+            .await;
     }
 
     async fn collect(
@@ -323,9 +370,7 @@ impl SshClient {
         loop {
             tokio::select! {
                 _ = cancel.cancelled() => {
-                    let _ = self.handle
-                        .disconnect(russh::Disconnect::ByApplication, "cancelled", "en")
-                        .await;
+                    self.abort().await;
                     return Err(Error::Cancelled);
                 }
                 _ = tokio::time::sleep_until(deadline) => {
