@@ -58,7 +58,7 @@
       },
       "appimage": {
         "files": {
-          "/usr/share/applications/unki-sling-app.desktop": "linux/unki-sling-app.desktop"
+          "/usr/share/applications/Unki Sling.desktop": "linux/appimage-desktop.desktop"
         }
       },
       "pacman": {

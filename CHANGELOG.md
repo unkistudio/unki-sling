@@ -13,6 +13,7 @@ semantic versioning.
   the desktop entry to the application id.
 - The tray icon no longer crashes startup when AppIndicator is missing;
   close-to-tray is skipped when no tray is available.
+- AppImage builds again with the Linux desktop entry in place.
 
 ## [0.3.0] - 2026-12-04
 
