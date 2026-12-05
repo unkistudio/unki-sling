@@ -520,7 +520,7 @@ function renderWizard() {
     <div class="wizard">
       <div class="wizard-head">
         <button class="btn btn-ghost btn-sm wizard-back" data-action="wizard-cancel">${icon("arrowLeft", 16)} Deployments</button>
-        <div class="wizard-brand"><span class="brand-mark">${icon("arrow", 15)}</span> Unki Sling</div>
+        <div class="wizard-brand"><span class="brand-mark"><img src="brand.svg" width="20" height="20" alt="" /></span> Unki Sling</div>
       </div>
       <div class="stepper">${stepper}</div>
       ${wizard.error ? `<div class="notice notice-error" style="margin-bottom:18px">${esc(wizard.error)}</div>` : ""}

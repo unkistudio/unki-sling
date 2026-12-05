@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Unki Sling
+Comment=Deploy local project files to remote POSIX servers over SSH
+Exec=unki-sling-app
+Icon=unki-sling-app
+Terminal=false
+Categories=Development;
+StartupNotify=true
+StartupWMClass=unki-sling-app

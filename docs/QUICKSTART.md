@@ -44,7 +44,14 @@ sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev \
 # Fedora
 sudo dnf install gcc gcc-c++ make pkgconf-pkg-config webkit2gtk4.1-devel \
   libappindicator-gtk3-devel librsvg2-devel gtk3-devel
+
+# Arch / CachyOS
+sudo pacman -S --needed base-devel pkgconf webkit2gtk-4.1 gtk3 \
+  libayatana-appindicator librsvg
 ```
+
+On GNOME, install `gnome-shell-extension-appindicator` as well; without it the
+app runs but the tray icon is not shown.
 
 `rusqlite` is built with the bundled SQLite, so no system SQLite package is
 required.

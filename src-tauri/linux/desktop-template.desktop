@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Unki Sling
+Comment=Deploy local project files to remote POSIX servers over SSH
+Exec={{exec}}{{exec_arg}}
+Icon={{icon}}
+Terminal=false
+{{#if categories}}Categories={{categories}}
+{{/if}}NoDisplay=true

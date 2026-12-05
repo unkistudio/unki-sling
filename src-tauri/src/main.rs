@@ -35,6 +35,10 @@ use unki_sling_core::ssh::{
 };
 use unki_sling_core::watch::{WatchService, WatchTrigger};
 
+/// Set once the tray icon has been built. Closing the window only hides the app
+/// when a tray exists to bring it back.
+struct TrayAvailable(bool);
+
 struct AppState {
     store: Store,
     secrets: Arc<SecretManager>,
@@ -944,10 +948,6 @@ fn build_tray(app: &mut tauri::App) -> tauri::Result<()> {
             }
         });
 
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
-    }
-
     // Menu bar items take a template image: black plus alpha, recoloured by the
     // system for the light and dark menu bar.
     #[cfg(target_os = "macos")]
@@ -957,6 +957,13 @@ fn build_tray(app: &mut tauri::App) -> tauri::Result<()> {
         {
             builder = builder.icon(template).icon_as_template(true);
         }
+    }
+
+    // Panels and the Windows notification area show a small icon; the full-size
+    // window icon turns to mush when scaled down to 16–24 px.
+    #[cfg(not(target_os = "macos"))]
+    if let Ok(icon) = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png")) {
+        builder = builder.icon(icon);
     }
 
     builder.build(app)?;
@@ -1055,7 +1062,25 @@ fn main() {
                 }
             }
 
-            build_tray(app)?;
+            // Tray creation loads AppIndicator at runtime on Linux; a missing
+            // library must not take down the whole app.
+            let tray_available = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                build_tray(app)
+            })) {
+                Ok(Ok(())) => true,
+                Ok(Err(error)) => {
+                    tracing::warn!("tray icon unavailable: {error}");
+                    false
+                }
+                Err(_) => {
+                    tracing::warn!(
+                        "tray icon unavailable: install libayatana-appindicator \
+                         (Arch) or libayatana-appindicator3-1 (Debian/Ubuntu)"
+                    );
+                    false
+                }
+            };
+            app.manage(TrayAvailable(tray_available));
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1064,21 +1089,30 @@ fn main() {
             };
             api.prevent_close();
 
+            let app = window.app_handle();
+            let tray_available = app
+                .try_state::<TrayAvailable>()
+                .map(|tray| tray.0)
+                .unwrap_or(false);
+
             // macOS keeps an app alive when its last window closes; the Dock
             // icon brings the window back through RunEvent::Reopen.
             if cfg!(target_os = "macos") {
-                let _ = window.hide();
+                if tray_available {
+                    let _ = window.hide();
+                } else {
+                    let _ = app.emit("app:confirm-quit", ());
+                }
                 return;
             }
 
-            let app = window.app_handle();
             let state = app.state::<AppState>();
             let watching = state
                 .store
                 .list_targets(None)
                 .map(|targets| targets.into_iter().any(|target| target.watch))
                 .unwrap_or(false);
-            if watching {
+            if watching && tray_available {
                 let _ = window.hide();
             } else {
                 let _ = app.emit("app:confirm-quit", ());

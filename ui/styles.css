@@ -179,6 +179,10 @@ h3 {
   flex: none;
 }
 
+.brand-mark img {
+  display: block;
+}
+
 .brand-text strong {
   display: block;
   font-size: 15px;

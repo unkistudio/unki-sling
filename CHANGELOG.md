@@ -4,6 +4,16 @@ All notable changes to Unki Sling are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.3.1] - 2026-12-05
+
+### Fixed
+
+- The app, installer and tray icons now use the final Unki Sling mark.
+- Linux (KDE Wayland) shows the correct titlebar and taskbar icon by matching
+  the desktop entry to the application id.
+- The tray icon no longer crashes startup when AppIndicator is missing;
+  close-to-tray is skipped when no tray is available.
+
 ## [0.3.0] - 2026-12-04
 
 ### Added
