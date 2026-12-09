@@ -15,6 +15,8 @@ can be detected later.
 - No backups: rollback is a git operation or "deploy revision".
 - MIT licensed.
 
+<img src="docs/screenshots/deployments.webp" width="1280" alt="Unki Sling deployments dashboard showing three demo deployments">
+
 ## Install
 
 Download the latest installers from
@@ -110,6 +112,20 @@ tracking. Code and logs are the only dark surfaces.
 A failed check aborts before the target path is touched. Cancelling before apply
 is clean; cancelling during apply can leave a partial copy, and no automatic
 rollback is attempted.
+
+## Screenshots
+
+Screenshots use demo data.
+
+| Changes | Activity |
+| --- | --- |
+| <a href="docs/screenshots/deployment-changes.webp"><img src="docs/screenshots/deployment-changes.webp" width="100%" alt="Deployment changes view with added, changed and deleted files"></a> | <a href="docs/screenshots/activity.webp"><img src="docs/screenshots/activity.webp" width="100%" alt="Activity view with run history and a deploy log"></a> |
+| Review the plan before anything touches the server. | Follow every deploy, check and revision. |
+
+| Servers | New deployment |
+| --- | --- |
+| <a href="docs/screenshots/servers.webp"><img src="docs/screenshots/servers.webp" width="100%" alt="Servers view with trusted and untrusted SSH hosts"></a> | <a href="docs/screenshots/wizard-review.webp"><img src="docs/screenshots/wizard-review.webp" width="100%" alt="New deployment review step summarizing server, folder and destination"></a> |
+| Pin host keys before the first deploy. | Confirm the setup once, then deploy and watch. |
 
 ## Repository layout
 

@@ -18,6 +18,7 @@
 *.jpg binary
 *.jpeg binary
 *.gif binary
+*.webp binary
 *.woff2 binary
 *.app binary
 *.exe binary
