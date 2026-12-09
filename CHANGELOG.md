@@ -4,6 +4,14 @@ All notable changes to Unki Sling are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning.
 
+## [0.3.2] - 2026-12-08
+
+### Changed
+
+- The interface is now dark by default, with a light theme available in
+  Settings.
+- README screenshots use the dark theme and demo data.
+
 ## [0.3.1] - 2026-12-05
 
 ### Fixed

@@ -92,9 +92,10 @@ falls back to the age vault and reads `UNKI_SLING_VAULT_PASSPHRASE` at startup.
 
 ## Design
 
-The desktop interface follows [DESIGN.md](DESIGN.md): a white canvas, a single
-cobalt primary, thin hairlines, 6 px buttons and Inter with tight display
-tracking. Code and logs are the only dark surfaces.
+The desktop interface follows [DESIGN.md](DESIGN.md): a near-black canvas, a
+single cobalt primary, thin hairlines, 6 px buttons and Inter with tight display
+tracking. Cards sit one step above the canvas; code and logs are darker still.
+A light theme is available in Settings.
 
 ## How a deploy works
 

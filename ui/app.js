@@ -69,6 +69,20 @@ function esc(value) {
   })[c]);
 }
 
+function currentTheme() {
+  return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+}
+
+function applyTheme(theme) {
+  const next = theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try {
+    localStorage.setItem("unki-theme", next);
+  } catch {
+    /* localStorage can be unavailable; the in-memory theme still applies. */
+  }
+}
+
 function setPath(object, path, value) {
   const parts = path.split(".");
   let current = object;
@@ -1392,6 +1406,16 @@ function renderSettings() {
         <div class="field"><label>&nbsp;</label><label class="checkline"><input type="checkbox" name="snapshots_enabled" ${settings.snapshots_enabled ? "checked" : ""} /> Snapshot before apply</label><label class="checkline"><input type="checkbox" name="autostart" ${settings.autostart ? "checked" : ""} /> Start with the operating system</label></div>
       </div><div class="toolbar" style="margin-top:16px"><button class="btn btn-primary" type="submit">Save settings</button></div></div>
     </form>
+    <div class="panel"><div class="panel-head"><h2>Appearance</h2></div>
+      <div class="field" style="max-width:280px">
+        <label for="theme-select">Theme</label>
+        <select id="theme-select" class="input">
+          <option value="dark" ${currentTheme() === "dark" ? "selected" : ""}>Dark</option>
+          <option value="light" ${currentTheme() === "light" ? "selected" : ""}>Light</option>
+        </select>
+        <span class="hint">Dark is the default. The choice is saved on this device.</span>
+      </div>
+    </div>
     <div class="panel"><div class="panel-head"><h2>Watching</h2></div><p class="caption">${state.watch.paused ? "Watching is paused." : "Watching is active for enabled deployments."}</p><div class="toolbar" style="margin-top:12px"><button class="btn btn-secondary" data-action="toggle-pause-watch">${state.watch.paused ? "Resume watching" : "Pause all watching"}</button></div></div>
     <div class="panel"><div class="panel-head"><h2>Local data</h2></div><p class="mono muted">Config: ${esc(paths.config_dir || "")}</p><p class="mono muted">Database: ${esc(paths.database || "")}</p><p class="mono muted">Logs: ${esc(paths.logs_dir || "")}</p><div class="toolbar" style="margin-top:12px"><button class="btn btn-secondary" data-action="open-logs">Open logs</button><button class="btn btn-danger" data-action="quit">Quit Unki Sling</button></div></div>
     </div>`;
@@ -2097,6 +2121,10 @@ document.addEventListener("change", async (event) => {
   }
   if (element.dataset.action === "wizard-check" && state.wizard) {
     state.wizard.checks[Number(element.dataset.index)].enabled = element.checked;
+    return;
+  }
+  if (element.id === "theme-select") {
+    applyTheme(element.value);
     return;
   }
   if (element.id === "activity-filter") {
